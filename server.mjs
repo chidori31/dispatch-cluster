@@ -7,10 +7,15 @@ import { fileURLToPath } from 'node:url'
 import { homedir } from 'node:os'
 import { spawn } from 'node:child_process'
 import { types, search, custom, endpoint, cloud, codex } from './providers.mjs'
+import { projectManager } from './project-manager.mjs'
 import { nodeLoop } from './node.mjs'
 const root = fileURLToPath(new URL('.', import.meta.url)),
   dir = process.env.DISPATCH_HOME || join(homedir(), '.dispatch-cluster'),
   port = Number(process.env.DISPATCH_PORT || 41732)
+const managesProjects = !process.env.DISPATCH_PROJECT_CHILD && !process.env.DISPATCH_PROJECT
+const manager = projectManager(root, dir, port)
+if (process.env.DISPATCH_PROJECT_CHILD && process.send)
+  process.on('disconnect', () => process.exit())
 mkdirSync(dir, { recursive: true, mode: 0o700 })
 const token = () => randomBytes(32).toString('hex'),
   hash = (x) => createHash('sha256').update(x).digest('hex')
@@ -655,6 +660,8 @@ function snapshot() {
     lead: S.lead,
     mode: S.mode,
     project,
+    managesProjects,
+    managerPort: Number(process.env.DISPATCH_MANAGER_PORT) || null,
     write,
     paired: !!S.workerHash,
     log: S.log.slice(0, 24),
@@ -713,6 +720,9 @@ const app = http.createServer(async (req, res) => {
           : k !== admin)
     )
       return res.writeHead(401).end('{}')
+    if (u === '/projects' && (!managesProjects || req.headers.host !== '127.0.0.1:' + port))
+      return res.writeHead(404).end('{}')
+    if (u === '/projects' && req.method === 'GET') return res.end(JSON.stringify(manager.list()))
     if (u === '/state') {
       const body = JSON.stringify(snapshot()),
         etag = '"' + hash(body) + '"'
@@ -720,7 +730,7 @@ const app = http.createServer(async (req, res) => {
       res.setHeader('ETag', etag)
       return res.end(body)
     }
-    if (req.method !== 'POST' || !['/node', '/action', '/mcp'].includes(u))
+    if (req.method !== 'POST' || !['/node', '/action', '/mcp', '/projects'].includes(u))
       return res.writeHead(404).end('{}')
     let raw = ''
     req.setEncoding('utf8')
@@ -729,6 +739,7 @@ const app = http.createServer(async (req, res) => {
       if (raw.length > 160000) fail('Слишком большой запрос')
     }
     const b = JSON.parse(raw)
+    if (u === '/projects') return res.end(JSON.stringify(await manager.open(b.id, b.folder, b.port)))
     res.end(
       JSON.stringify(
         u === '/node' ? remote('NOMAD', b) : u === '/mcp' ? bridge(b) : act(b),
@@ -744,6 +755,7 @@ const app = http.createServer(async (req, res) => {
 })
 app.listen(port, '127.0.0.1', () => {
   const url = 'http://127.0.0.1:' + port + '/#' + admin
+  if (process.send) process.send({ url })
   console.log('Private owner link (do not share): ' + url)
   if (process.argv.includes('--open') && process.platform === 'win32')
     spawn('explorer.exe', [url])

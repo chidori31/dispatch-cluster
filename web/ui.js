@@ -129,6 +129,7 @@ function draw() {
   const human = s.lead === 'owner',
     aa = [...s.agents].sort((a, b) => b.priority - a.priority),
     jobs = s.jobs
+  $('projects').hidden = !s.managesProjects && !s.managerPort
   $('project-path').textContent = s.project || ''
   $('lead').textContent = human
     ? 'Вы руководите'
@@ -597,3 +598,38 @@ else login()
 setInterval(() => {
   if (key && !$('auth')) refresh()
 }, 1600)
+
+async function projectRequest(data) {
+  const response = await fetch('/projects', {
+    method: data ? 'POST' : 'GET',
+    headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+    body: data ? JSON.stringify(data) : undefined,
+  })
+  const value = await response.json()
+  if (!response.ok) throw Error(value.error || 'Менеджер проектов доступен на TITAN по адресу 127.0.0.1')
+  return value
+}
+$('projects').onclick = async () => {
+  if (s.managerPort) { location.assign('http://127.0.0.1:' + s.managerPort); return }
+  const projects = await projectRequest()
+  modal('<h2>Проекты</h2><ul class="project-list">' + projects.map(project =>
+    '<li><div><strong>' + esc(project.id) + '</strong><br><small>' + esc(project.folder) +
+    '</small></div><button type="button" data-project="' + esc(project.id) + '">Открыть</button></li>'
+  ).join('') + '</ul><form id="new-project"><h3>Создать проект</h3>' +
+    '<label>Идентификатор <input name="id" required pattern="[a-z0-9][a-z0-9_-]{0,47}"></label>' +
+    '<label>Путь к папке <input name="folder" required></label>' +
+    '<label>Порт <input name="port" type="number" min="1024" max="65535" value="41801" required></label>' +
+    '<button class="lime">Создать и открыть</button></form>')
+  const open = async (data, button) => {
+    button.disabled = true
+    try { location.assign((await projectRequest(data)).url) }
+    catch (e) { error(e); button.disabled = false }
+  }
+  document.querySelectorAll('[data-project]').forEach(button => {
+    button.onclick = () => open({ id: button.dataset.project }, button)
+  })
+  $('new-project').onsubmit = event => {
+    event.preventDefault()
+    return open(Object.fromEntries(new FormData(event.currentTarget)), event.submitter)
+  }
+}

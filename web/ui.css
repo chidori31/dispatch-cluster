@@ -455,3 +455,9 @@ header { background: #212a25; border-bottom-color: var(--line); }
 button:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--acid); outline-offset: 3px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+.project-list { list-style: none; padding: 0; }
+.project-list li { padding: 10px 0; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; gap: 12px; }
+.project-list small { overflow-wrap: anywhere; }
+#new-project { display: grid; gap: 10px; }
+#new-project label { display: grid; gap: 4px; }
