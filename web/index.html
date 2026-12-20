@@ -15,7 +15,7 @@
         >DISPATCH<small>CLUSTER / 02</small>
       </div>
       <nav id="navigation" aria-label="Разделы"><button type="button" data-view="chat" aria-current="page">Чат</button><button type="button" data-view="team">Команда</button><button type="button" data-view="system">Система</button></nav>
-      <button id="stop">Остановить работу</button>
+      <button id="stop">Пауза</button>
     </header>
     <main data-view="chat">
       <aside id="system-panel"><h2>Система</h2><h3>Режим работы</h3><div id="modes"></div>
@@ -28,8 +28,9 @@
       <section id="chat-panel">
         <div class="heading">
           <div>
-            <h3>Рабочий чат</h3>
-            <h1 id="lead">Подключение…</h1>
+            <h1>Рабочий чат</h1>
+            <p id="project-path"></p>
+            <p id="lead">Подключение…</p>
           </div>
           <button id="take">Взять управление</button>
         </div>
@@ -44,6 +45,7 @@
             ><span id="route"></span>
           </div>
           <div class="row"><label for="memory">История задачи:</label><select id="memory"><option value="auto">Последний готовый ответ</option><option value="new">Новая задача без истории</option></select></div>
+          <label class="sr-only" for="task">Задание</label>
           <textarea
             id="task"
             required

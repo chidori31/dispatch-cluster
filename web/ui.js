@@ -129,6 +129,7 @@ function draw() {
   const human = s.lead === 'owner',
     aa = [...s.agents].sort((a, b) => b.priority - a.priority),
     jobs = s.jobs
+  $('project-path').textContent = s.project || ''
   $('lead').textContent = human
     ? 'Вы руководите'
     : (agent(s.lead)?.name || '—') + ' руководит'

@@ -438,3 +438,20 @@ h3,small,time,.bar,.meter,#status,#route {font:13px/1.5 'Segoe UI',Arial,sans-se
 article {background:#1b2430;margin:12px 0;padding:16px;border:1px solid var(--line);border-radius:6px} article pre {font:14px/1.6 'Segoe UI',Arial,sans-serif} article pre.answer {background:#151b23;max-height:420px} article .row {gap:10px} .empty .map {display:none}
 button,input,textarea,select {background:#25313e;border-color:#465564} .lime,.active {background:var(--acid);color:#14251c} dialog {background:#202a36;max-height:90dvh;overflow:auto}
 @media(max-width:700px){header{gap:10px} #navigation{order:3;width:100%} #navigation button{flex:1;padding:8px} main{height:auto;padding:0 12px} #chat-panel{height:calc(100dvh - 125px);min-height:440px;padding:12px 0} #team-panel,#system-panel{height:auto} #send textarea{min-height:64px} #send select{width:100%} #route{display:none}}
+
+/* Workspace layout */
+:root { --acid: #b7dfbc; --ice: #b3d1c5; --line: #39433d; background: #19201d; }
+header { background: #212a25; border-bottom-color: var(--line); }
+#navigation button { border-radius: 0; }
+#navigation button[aria-current] { background: transparent; border: 0; border-bottom: 2px solid var(--acid); color: var(--acid); }
+#chat-panel { max-width: 860px; }
+#chat-panel h1 { font: 400 clamp(27px, 4vw, 42px)/1.15 Georgia, serif; }
+#project-path { color: var(--dim); overflow-wrap: anywhere; }
+#lead { font-size: 15px; color: var(--acid); }
+#agents, #nodes { display: block; }
+.agent, .node, article { background: transparent; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; }
+#team-panel, #system-panel { max-width: 860px; margin: auto; }
+#send { background: #232e27; border: 1px solid var(--line); border-radius: 4px; }
+button:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--acid); outline-offset: 3px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
