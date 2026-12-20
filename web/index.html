@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="ru">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  /><title>Dispatch / Cluster</title
+  ><link rel="stylesheet" href="/ui.css" />
+  <body>
+    <header>
+      <div class="brand">
+        <svg width="37" height="32" viewBox="0 0 37 32" fill="#dbff56">
+          <path
+            d="M0 2H10L21 16 10 30H0L11 16ZM16 2H26L37 16 26 30H16L27 16Z"
+          /></svg
+        >DISPATCH<small>CLUSTER / 02</small>
+      </div>
+      <nav id="navigation" aria-label="Разделы"><button type="button" data-view="chat" aria-current="page">Чат</button><button type="button" data-view="team">Команда</button><button type="button" data-view="system">Система</button></nav>
+      <button id="stop">Остановить работу</button>
+    </header>
+    <main data-view="chat">
+      <aside id="system-panel"><h2>Система</h2><h3>Режим работы</h3><div id="modes"></div>
+        <h3>Вычислительные узлы</h3>
+        <div id="nodes"></div>
+        <button id="pair">Подключить ноутбук ↗</button>
+        <h3>Журнал событий</h3>
+        <div id="events"></div>
+      </aside>
+      <section id="chat-panel">
+        <div class="heading">
+          <div>
+            <h3>Рабочий чат</h3>
+            <h1 id="lead">Подключение…</h1>
+          </div>
+          <button id="take">Взять управление</button>
+        </div>
+        <div class="bar">
+          <span id="counts"></span
+          ><button id="clear">Удалить историю</button>
+        </div>
+        <div id="feed"></div>
+        <form id="send">
+          <div class="row">
+            <select id="target"></select
+            ><span id="route"></span>
+          </div>
+          <div class="row"><label for="memory">История задачи:</label><select id="memory"><option value="auto">Последний готовый ответ</option><option value="new">Новая задача без истории</option></select></div>
+          <textarea
+            id="task"
+            required
+            maxlength="22000"
+            placeholder="Что поручить команде?"
+          ></textarea>
+          <div class="row">
+            <small id="status">…</small
+            ><button class="lime">Отправить ↗</button>
+          </div>
+        </form>
+      </section>
+      <aside class="right" id="team-panel"><h2>Команда</h2>
+        <div class="row">
+          <h3>Состав команды</h3>
+          <button id="add">＋ Агент</button>
+        </div>
+        <button id="mcp">Подключить Codex</button>
+        <div id="agents"></div>
+        <p>
+          Выберите руководителя кнопкой «Во главе». Настройки модели доступны через «Изменить».
+        </p>
+      </aside>
+    </main>
+    <div id="toast" hidden></div>
+    <dialog id="dialog">
+      <button class="x" id="close">×</button>
+      <div id="content"></div>
+    </dialog>
+    <script src="/ui.js"></script>
+  </body>
+</html>
