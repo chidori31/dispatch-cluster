@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { readEvents, wantsStream } from './sse.mjs'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 export const urls = {
@@ -79,7 +80,7 @@ export function packet(a, j) {
   if (p === 'Firecrawl') data = { query: t, limit: 4 }
   return data
 }
-export async function cloud(a, j, key, signal) {
+export async function cloud(a, j, key, signal, partial) {
   const p = a.type,
     headers = { 'content-type': 'application/json' }
   if (key) headers.Authorization = 'Bearer ' + key
@@ -88,17 +89,25 @@ export async function cloud(a, j, key, signal) {
     if (key) headers['x-api-key'] = key
     if (p !== 'Exa') headers['anthropic-version'] = '2023-06-01'
   }
+  const data = packet(a, j)
+  if (partial && wantsStream(p)) {
+    data.stream = true
+    headers.Accept = 'text/event-stream, application/json'
+    if (p === 'OpenAI') data.stream_options = { include_usage: true }
+  }
   const r = await fetch(endpoint(a), {
     headers,
     method: 'POST',
     redirect: 'error',
-    body: JSON.stringify(packet(a, j)),
+    body: JSON.stringify(data),
     signal,
   })
   if (!r.ok) {
     await r.body?.cancel()
     throw Error('HTTP ' + r.status)
   }
+  if (data.stream && /^text\/event-stream\b/i.test(r.headers.get('content-type')))
+    return readEvents(r.body, p, partial)
   const chunks = []
   let size = 0
   for await (const chunk of r.body ?? []) {

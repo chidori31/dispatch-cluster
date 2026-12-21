@@ -201,3 +201,7 @@ npm test
 ### HTTP lab
 
 DISPATCH_HTTP_DAILY_LIMIT limits approved provider HTTP attempts per server database per UTC day. Omit for unlimited attempts. Zero blocks all such attempts. Reservations persist before sending and include failures and interrupted calls. Ollama and Codex CLI are outside this counter. The limit does not measure money. Generation uses agent maxOutput (maximum 4096, legacy default 3000). HTTP response bodies above 1 MiB are rejected. Run node --test test/gateway.test.mjs test/system.test.mjs for loopback contracts and restart checks.
+
+### Streaming HTTP providers
+
+Approved OpenAI, Compatible, DeepSeek, Anthropic, CustomMessages, Responses and CustomResponses jobs request SSE by default. Set DISPATCH_SSE=0 for JSON-only deployments. A JSON response to a stream request is accepted. No second paid request is issued on a protocol error. The job state exposes in-memory partial text until a terminal event. Missing termination fails the job and discards the preview. Usage comes from provider frames when supplied. The 1 MiB cap applies to the whole encoded response including event metadata. Run node --test test/gateway.test.mjs test/system.test.mjs for byte-split fixtures, interrupted and successful loopback responses and restart checks.

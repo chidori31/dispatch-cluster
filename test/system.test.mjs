@@ -226,3 +226,82 @@ test('Cluster: leases, roles, modes, takeover, restart, cloud gate', async () =>
     rmSync(home, { recursive: true, force: true })
   }
 })
+
+test('approved SSE shows interim text, drops broken previews and saves completed text', { timeout: 20000 }, async t => {
+  const home = mkdtempSync(resolve('.test-'))
+  let active, requests = 0
+  const fake = createServer(async (req, res) => {
+    let raw = ''
+    for await (const chunk of req) raw += chunk
+    const data = JSON.parse(raw)
+    requests++
+    if (!data.stream) return res.writeHead(400).end()
+    active = res
+    res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' })
+    res.write(': heartbeat\r\n\r\ndata: {"choices":[{"delta":{"content":"Привет","reasoning_content":"private"}}]}\r\n\r\n')
+  }).listen(0, '127.0.0.1')
+  await once(fake, 'listening')
+  const port = 48000 + Math.floor(Math.random() * 1000)
+  let proc, key
+  async function start() {
+    proc = spawn(process.execPath, ['server.mjs'], {
+      env: { ...process.env, DISPATCH_PORT: String(port), DISPATCH_HOME: home,
+        DISPATCH_HTTP_DAILY_LIMIT: '2', DISPATCH_SSE: '1' },
+      stdio: ['ignore', 'pipe', 'inherit'],
+    })
+    key = (await once(proc.stdout, 'data'))[0].toString().trim().split('#').at(-1)
+  }
+  async function stop() {
+    if (proc?.exitCode === null && !proc.killed) {
+      proc.kill()
+      await once(proc, 'exit')
+    }
+  }
+  t.after(async () => {
+    fake.closeAllConnections()
+    fake.close()
+    await stop()
+    rmSync(home, { recursive: true, force: true })
+  })
+  async function send(b) {
+    const r = await fetch('http://127.0.0.1:' + port + (b ? '/action' : '/state'), {
+      method: b ? 'POST' : 'GET', headers: { Authorization: 'Bearer ' + key },
+      body: JSON.stringify(b),
+    })
+    assert.equal(r.status, 200)
+    return r.json()
+  }
+  const plans = []
+  async function waitFor(state) {
+    for (let i = 0; i < 100; i++) {
+      const job = (await send()).jobs.find(j => j.id === plans.at(-1))
+      if (job.state === state && (state !== 'running' || job.answer)) return job
+      await delay(30)
+    }
+    assert.fail('missing state ' + state)
+  }
+  await start()
+  const { id } = await send({ op: 'agent', agent: { name: 'stream', type: 'Compatible',
+    model: 'test', role: 'lead', enabled: true, url: 'http://127.0.0.1:' + fake.address().port } })
+  await send({ op: 'lead', id })
+  for (const complete of [false, true]) {
+    const { ids } = await send({ op: 'submit', target: 'lead', task: 'hello' })
+    await send({ op: 'approve', id: ids[0] })
+    plans.push(ids[0])
+    assert.equal((await waitFor('running')).answer, 'Привет')
+    if (!complete) {
+      active.end()
+      assert.ok(!(await waitFor('error')).answer)
+      assert.equal((await send()).jobs.length, 1)
+    } else {
+      active.end('data: {"choices":[{"delta":{"content":"!"}}]}\n\ndata: [DONE]\n\n')
+      assert.equal((await waitFor('done')).answer, 'Привет!')
+    }
+  }
+  await stop()
+  await start()
+  const jobs = (await send()).jobs
+  assert.equal(jobs.find(j => j.id === plans[1]).answer, 'Привет!')
+  assert.ok(!jobs.find(j => j.id === plans[0]).answer)
+  assert.equal(requests, 2)
+})

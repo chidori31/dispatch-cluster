@@ -54,3 +54,25 @@ test('loopback gateway contracts and limits', async t => {
   reply = undefined
   await assert.rejects(run('OpenAI', AbortSignal.timeout(150)), { name: 'TimeoutError' })
 })
+import { readEvents } from '../sse.mjs'
+
+test('byte-split SSE handles messages, responses and chat without private deltas', async () => {
+  const events = (...rows) => Array.from(Buffer.from(rows.map(row =>
+    'data: ' + JSON.stringify(row) + '\r\n\r\n').join('')), byte => Uint8Array.of(byte))
+  const preview = []
+  const message = await readEvents(events(
+    { type: 'message_start', message: { usage: { input_tokens: 4 } } },
+    { type: 'content_block_delta', delta: { type: 'thinking_delta', text: 'private' } },
+    { type: 'content_block_delta', delta: { type: 'text_delta', text: 'Ёж' } },
+    { type: 'message_delta', delta: { stop_reason: 'max_tokens' }, usage: { output_tokens: 2 } },
+    { type: 'message_stop' }), 'Anthropic', x => preview.push(x))
+  assert.deepEqual(preview, ['Ёж'])
+  assert.deepEqual(message, { text: 'Ёж', input: 4, output: 2, cut: true })
+  const delta = { type: 'response.output_text.delta', delta: 'ok' }
+  const response = await readEvents(events(delta, { type: 'response.completed',
+    response: { usage: { output_tokens: 1 } } }), 'Responses', () => {})
+  assert.equal(response.output, 1)
+  await assert.rejects(readEvents(events(delta), 'Responses', () => {}), /прерван/)
+  await assert.rejects(readEvents(events({ error: 'private' }), 'OpenAI', () => {}), /Ошибка потока/)
+  await assert.rejects(readEvents([Buffer.alloc(1048577)], 'OpenAI', () => {}), /1 MiB/)
+})

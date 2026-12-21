@@ -457,7 +457,10 @@ async function runExternal(j) {
             project,
             write,
           )
-        : await cloud(a, j, keys.get(a.id), signal)
+        : await cloud(a, j, keys.get(a.id), signal,
+            process.env.DISPATCH_SSE === '0' ? undefined : (text) => {
+              if (j.state === 'running') streams[j.id] = safe(text)
+            })
     if (j.state === 'running') finish(j, r)
   } catch (e) {
     if (j.state === 'running') finish(j, { error: e.message })
