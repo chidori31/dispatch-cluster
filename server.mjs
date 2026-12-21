@@ -422,7 +422,23 @@ function remote(name, b) {
       ),
   }
 }
+const dailyLimit = process.env.DISPATCH_HTTP_DAILY_LIMIT
+if (dailyLimit !== undefined &&
+    (!/^\d+$/.test(dailyLimit) || !Number.isSafeInteger(Number(dailyLimit))))
+  throw Error('Invalid DISPATCH_HTTP_DAILY_LIMIT')
+
 async function runExternal(j) {
+  // Reserve synchronously. The running-state save below commits before fetch.
+  if (agent(j.aid).type !== 'Codex') {
+    const day = new Date().toISOString().slice(0, 10)
+    if (!S.httpUsage || S.httpUsage.day < day) S.httpUsage = { day, attempts: 0 }
+    if (dailyLimit !== undefined && S.httpUsage.attempts >= Number(dailyLimit)) {
+      state(j, 'limit', 'Дневной лимит HTTP-запросов исчерпан')
+      save(j.note)
+      return
+    }
+    S.httpUsage.attempts++
+  }
   const a = agent(j.aid),
     ctrl = new AbortController(),
     signal = AbortSignal.any([ctrl.signal, AbortSignal.timeout(3600000)])

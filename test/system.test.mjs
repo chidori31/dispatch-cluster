@@ -40,7 +40,7 @@ test('Cluster: leases, roles, modes, takeover, restart, cloud gate', async () =>
   }).listen(0, '127.0.0.1')
   async function start() {
     proc = spawn(process.execPath, ['server.mjs'], {
-      env: { ...process.env, DISPATCH_PORT: port + '', DISPATCH_HOME: home },
+      env: { ...process.env, DISPATCH_PORT: port + '', DISPATCH_HOME: home, DISPATCH_HTTP_DAILY_LIMIT: '1' },
       stdio: ['ignore', 'pipe', 'inherit'],
     })
     key = (await once(proc.stdout, 'data'))[0]
@@ -208,6 +208,16 @@ test('Cluster: leases, roles, modes, takeover, restart, cloud gate', async () =>
     assert.equal(calls, 1)
     assert.equal((await send()).lead, 'owner')
     assert.equal((await send()).jobs[0].state, 'limit')
+    await stop()
+    await start()
+    await send({ op: 'block', id })
+    await send({ op: 'lead', id })
+    const next = await send({ op: 'submit', target: 'lead', task: 'after restart' })
+    await send({ op: 'approve', id: next.ids[0] })
+    const limited = (await send()).jobs.find(j => j.id === next.ids[0])
+    assert.equal(limited.state, 'limit')
+    assert.match(limited.note, /Дневной лимит/)
+    assert.equal(calls, 1)
     await send({ op: 'pair' })
     await assert.rejects(beat())
   } finally {

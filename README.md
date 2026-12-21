@@ -197,3 +197,7 @@ npm test
 ## Согласование версии предложения
 
 Кнопка «Проверить черновик» открывает исходный результат с коротким номером версии. Для изменения позиций отредактируйте JSON и сохраните новую версию. Пока есть несохранённые изменения, согласование недоступно. После сохранения предыдущая отметка согласования сбрасывается. Откройте обновлённый результат и сверьте сумму перед подтверждением. Если другая вкладка уже изменила черновик, сервер отклоняет сохранение и согласование старой версии. Закройте окно и откройте актуальный результат. Согласование не отправляет предложение клиенту.
+
+### HTTP lab
+
+DISPATCH_HTTP_DAILY_LIMIT limits approved provider HTTP attempts per server database per UTC day. Omit for unlimited attempts. Zero blocks all such attempts. Reservations persist before sending and include failures and interrupted calls. Ollama and Codex CLI are outside this counter. The limit does not measure money. Generation uses agent maxOutput (maximum 4096, legacy default 3000). HTTP response bodies above 1 MiB are rejected. Run node --test test/gateway.test.mjs test/system.test.mjs for loopback contracts and restart checks.

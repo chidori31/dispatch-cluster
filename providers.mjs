@@ -53,17 +53,19 @@ export function endpoint(a) {
 export function packet(a, j) {
   const p = a.type,
     t = j.prompt,
-    m = a.model
+    m = a.model,
+    limit = Number.isInteger(a.maxOutput) && a.maxOutput > 0
+      ? Math.min(a.maxOutput, 4096) : 3000
   let data = {
     model: m,
     messages: [{ role: 'user', content: t }],
-    max_tokens: 3000,
+    max_tokens: limit,
   }
   if (['Responses', 'CustomResponses'].includes(p))
-    data = { model: m, input: t, max_output_tokens: 3000, store: false }
+    data = { model: m, input: t, max_output_tokens: limit, store: false }
   if (p === 'OpenAI') {
     delete data.max_tokens
-    data.max_completion_tokens = 3000
+    data.max_completion_tokens = limit
   }
   if (p === 'Cloudflare') delete data.model
   if (p === 'Exa')
@@ -93,9 +95,25 @@ export async function cloud(a, j, key, signal) {
     body: JSON.stringify(packet(a, j)),
     signal,
   })
-  if (!r.ok) throw Error('HTTP ' + r.status)
-  const d = await r.json(),
-    u = d.usage?.tokens ?? d.usage ?? d.result?.usage ?? {}
+  if (!r.ok) {
+    await r.body?.cancel()
+    throw Error('HTTP ' + r.status)
+  }
+  const chunks = []
+  let size = 0
+  for await (const chunk of r.body ?? []) {
+    size += chunk.length
+    if (size > 2 ** 20) throw Error('Ответ превышает 1 MiB')
+    chunks.push(chunk)
+  }
+  let d
+  try {
+    d = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+  } catch {
+    throw Error('Некорректный JSON провайдера')
+  }
+  if (!d || typeof d !== 'object') throw Error('Нет текстового ответа')
+  const u = d.usage?.tokens ?? d.usage ?? d.result?.usage ?? {}
   let text =
     d.choices?.[0]?.message?.content ??
     d.result?.response ??
@@ -126,6 +144,7 @@ export async function cloud(a, j, key, signal) {
     input: u.prompt_tokens ?? u.input_tokens,
     output: u.completion_tokens ?? u.output_tokens,
     cut:
+      d.stop_reason === 'max_tokens' || d.finish_reason === 'MAX_TOKENS' ||
       d.status === 'incomplete' || d.choices?.[0]?.finish_reason === 'length',
   }
 }
