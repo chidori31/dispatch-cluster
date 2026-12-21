@@ -1,3 +1,4 @@
+import { draftQuote } from './quote-draft.mjs'
 import { parseQuote, quotePrompt, quoteSchema, quoteSystem } from './quote-request.mjs'
 import http from 'node:http'
 import { DatabaseSync } from 'node:sqlite'
@@ -278,8 +279,11 @@ function finish(j, r) {
           state(x, 'limit', 'Провайдер приостановлен')
     }
   } else {
-    if (j.stage === 'quote')
-      r = { ...r, text: JSON.stringify(parseQuote(j.catalog, j.task, r.cut ? '' : r.text)) }
+    if (j.stage === 'quote') {
+      const draft = parseQuote(j.catalog, j.task, r.cut ? '' : r.text)
+      if (draft.status === 'draft') j.quoteVersion = randomUUID()
+      r = { ...r, text: JSON.stringify(draft) }
+    }
     j.answer = safe(r.text)
     j.cut = !!r.cut || String(r.text).length > 32000
     j.input = Number.isFinite(r.input) ? r.input : null
@@ -584,6 +588,27 @@ function act(b) {
       j.prompt = quotePrompt(catalog, task)
       save('Заявка поставлена в очередь')
       return { ids: [j.id] }
+    }
+    case 'quote_approve':
+    case 'quote_revise': {
+      if (j?.stage !== 'quote' || j.state !== 'done' || !j.quoteVersion ||
+          b.version !== j.quoteVersion)
+        fail('Версия черновика изменилась. Откройте актуальный результат')
+      if (b.op === 'quote_approve') {
+        if (!j.quoteApproval) {
+          j.quoteApproval = { version: j.quoteVersion, at: now() }
+          save('Согласован черновик ' + j.quoteVersion)
+        }
+        return { version: j.quoteVersion, approved: true }
+      }
+      if (!Array.isArray(b.items) || b.items.length > 40) fail('Проверьте строки предложения')
+      const revised = draftQuote(j.catalog, b.items)
+      if (revised.status !== 'draft') fail('Проверьте SKU и количество')
+      j.answer = JSON.stringify(revised)
+      j.quoteVersion = randomUUID()
+      delete j.quoteApproval
+      save('Обновлён черновик ' + j.quoteVersion)
+      return { version: j.quoteVersion, approved: false }
     }
     case 'submit':
       return { ids: submit(b) }

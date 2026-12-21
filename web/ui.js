@@ -327,6 +327,9 @@ function draw() {
           (j.cut ? ' Лимит ответа — проверьте полноту.' : '') +
           '</p><div class="row">' +
           button('show', j.id, 'Полностью') +
+          (j.quoteVersion
+            ? button('quote_version', j.id, j.quoteApproval ? 'Согласовано · открыть' : 'Проверить черновик')
+            : '') +
           (j.state === 'approval'
             ? button('approve', j.id, 'Проверить отправку', 'lime')
             : '') +
@@ -562,6 +565,26 @@ document.addEventListener('click', async (e) => {
     $('target').value = op === 'reuse' && agent(j.aid)?.enabled && !agent(j.aid)?.blocked ? j.aid : target()
     route()
     $('task').focus()
+    return
+  }
+  if (op === 'quote_version') {
+    const version = j.quoteVersion
+    const items = JSON.parse(j.answer).lines.map(({ sku, quantity }) => ({ sku, quantity }))
+    modal('<h2>Черновик предложения</h2><pre>' + esc(j.answer) +
+      '</pre><button type="button" class="lime" id="approve-quote">Согласовать эту версию</button>' +
+      '<form id="revise-quote"><label for="quote-items">Позиции и количество (JSON)</label>' +
+      '<textarea id="quote-items" required>' + esc(JSON.stringify(items, null, 2)) +
+      '</textarea><button type="submit">Сохранить новую версию</button></form>')
+    $('approve-quote').onclick = async () => {
+      await act({ op: 'quote_approve', id, version })
+      dialog.close()
+    }
+    $('revise-quote').onsubmit = async event => {
+      event.preventDefault()
+      const items = JSON.parse($('quote-items').value)
+      await act({ op: 'quote_revise', id, version, items })
+      dialog.close()
+    }
     return
   }
   if (op === 'approve' || op === 'show') {

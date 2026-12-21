@@ -117,6 +117,26 @@ test('Cluster: leases, roles, modes, takeover, restart, cloud gate', async () =>
     await finish(quoteTask.token, '{"items":[{"sku":"PART42","quantity":2}]}')
     const quote = (await send()).jobs.find(j => j.id === quoteId)
     assert.equal(JSON.parse(quote.answer).totalKopecks, '2100')
+    const v1 = quote.quoteVersion
+    assert.ok(v1)
+    await send({ op: 'quote_approve', id: quoteId, version: v1 })
+    const revised = await send({ op: 'quote_revise', id: quoteId, version: v1,
+      items: [{ sku: 'PART42', quantity: 3 }] })
+    assert.notEqual(revised.version, v1)
+    await assert.rejects(send({ op: 'quote_approve', id: quoteId, version: v1 }))
+    await assert.rejects(send({ op: 'quote_revise', id: quoteId, version: v1,
+      items: [{ sku: 'PART42', quantity: 3 }] }))
+    const currentQuote = (await send()).jobs.find(j => j.id === quoteId)
+    assert.equal(currentQuote.quoteApproval, undefined)
+    assert.equal(JSON.parse(currentQuote.answer).totalKopecks, '3150')
+    await send({ op: 'quote_approve', id: quoteId, version: revised.version })
+    assert.equal((await send()).jobs.find(j => j.id === quoteId).quoteApproval.version, revised.version)
+    await stop()
+    await start()
+    const persistedQuote = (await send()).jobs.find(j => j.id === quoteId)
+    assert.equal(persistedQuote.quoteApproval.version, revised.version)
+    await assert.rejects(send({ op: 'quote_approve', id: quoteId, version: v1 }))
+
     await send({ op: 'clear' })
     await send({ op: 'lead', id: 'owner' })
     await assert.rejects(mcp({ op: 'submit', target: low, task: 'test' }))
