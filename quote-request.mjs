@@ -8,12 +8,14 @@ const schema = {
   } } },
 }
 
-export async function quoteFromRequest(catalog, request, fetcher = fetch) {
+export async function quoteFromRequest(catalog, request, fetcher = fetch, timeoutMs = 120000) {
+  if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 300000)
+    throw Error('Invalid local extraction timeout')
   if (typeof request !== 'string' || !request.trim() || request.length > 4000)
     return { status: 'clarification', missing: ['request'] }
   const response = await fetcher('http://127.0.0.1:11434/api/generate', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    redirect: 'error', signal: AbortSignal.timeout(60000),
+    redirect: 'error', signal: AbortSignal.timeout(timeoutMs),
     body: JSON.stringify({
       model: 'qwen2.5-coder:7b', stream: false, keep_alive: 0, format: schema,
       options: { num_ctx: 2048, num_predict: 512, temperature: 0 },

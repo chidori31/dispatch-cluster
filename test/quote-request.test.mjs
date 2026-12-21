@@ -38,3 +38,13 @@ test('a known SKU or quantity hallucinated by the model is not quoted', async ()
     assert.deepEqual(result, { status: 'clarification', missing: ['source_evidence'] })
   }
 })
+
+test('the local request deadline is bounded and configurable', async () => {
+  await assert.rejects(quoteFromRequest({}, 'SKU A × 2', fetch, 300001), /Invalid local extraction timeout/)
+  await assert.rejects(quoteFromRequest({}, 'SKU A × 2', async (_url, { signal }) => {
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(resolve, 200);
+      signal.addEventListener('abort', () => { clearTimeout(timer); reject(signal.reason) }, { once: true });
+    })
+  }, 10), { name: 'TimeoutError' })
+})
