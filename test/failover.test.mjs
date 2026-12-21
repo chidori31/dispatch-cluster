@@ -61,6 +61,30 @@ test(
           maxOutput: 128,
         },
       })
+      await profile('TITAN', 'CLIENT')
+      const privateId = (await send({ op: 'submit', target, confidential: true,
+        task: 'Reply with the single word READY.' })).ids[0]
+      assert.equal((await beat()).task, undefined)
+      await profile('TITAN', 'FULL')
+      const deadline = Date.now() + 70000
+      let privateJob
+      do {
+        assert.equal((await beat()).task, undefined)
+        privateJob = (await send()).jobs.find(j => j.id === privateId)
+        if (privateJob.state === 'done') break
+        await wait(500)
+      } while (Date.now() < deadline)
+      assert.equal(privateJob.on, 'TITAN')
+      assert.equal(privateJob.state, 'done')
+      for (const target of ['team', 'lead', 'codex']) {
+        const denied = await fetch(endpoint.origin + '/action', {
+          method: 'POST', headers: { Authorization: 'Bearer ' + endpoint.hash.slice(1) },
+          body: JSON.stringify({ op: 'submit', target, task: 'continue',
+            parent: privateId, confidential: false }),
+        })
+        assert.equal(denied.ok, false)
+      }
+      assert.equal((await send()).jobs.length, 1)
       for (const fault of ['model', 'disconnect']) {
         await profile('TITAN', 'CLIENT')
         const {

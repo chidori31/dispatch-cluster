@@ -115,6 +115,12 @@ function meter(name, val, label) {
   )
 }
 function route() {
+  const selected = agent($('target').value)
+  const restricted = $('confidential').checked
+  const blocked = restricted && (selected?.type !== 'Ollama' || selected.node === 'NOMAD' || /cloud/i.test(selected.model))
+  const submit = $('send').querySelector('button')
+  submit.disabled = blocked
+  submit.textContent = blocked ? 'Выберите локального агента' : 'Отправить ↗'
   $('route').textContent =
     $('target').value === 'team'
       ? s.lead === 'owner'
@@ -125,6 +131,7 @@ function route() {
         : 'Личное поручение'
 }
 $('target').onchange = route
+$('confidential').onchange = route
 for (const [value,label] of Object.entries(states)) {
   $('queue-state').add(new Option(label,value))
 }
@@ -347,6 +354,7 @@ function draw() {
           '">' +
           states[j.state] +
           '</span></div><small>' +
+          (j.confidential ? 'Конфиденциально · TITAN · ' : '') +
           esc(j.on || j.kind) +
           ' · ' +
           esc(j.role) +
@@ -549,12 +557,19 @@ $('pair').onclick = () =>
   )
 $('send').onsubmit = async (e) => {
   e.preventDefault()
+  const parent = $('memory').value === 'new' ? undefined : $('memory').value === 'auto' ? s.jobs.filter(j => j.state === 'done' && j.answer).sort((a,b) => b.changed-a.changed)[0]?.id : $('memory').value
+  if (s.jobs.find(j => j.id === parent)?.confidential) {
+    $('confidential').checked = true
+    route()
+    if ($('send').querySelector('button').disabled) return
+  }
   await act({
     op: 'submit',
+    confidential: $('confidential').checked,
     task: $('task').value,
     target: $('target').value,
     asLead: s.lead === 'owner',
-    parent: $('memory').value === 'new' ? undefined : $('memory').value === 'auto' ? s.jobs.filter(j => j.state === 'done' && j.answer).sort((a,b) => b.changed-a.changed)[0]?.id : $('memory').value,
+    parent,
   })
   $('task').value = ''
   $('feed').scrollTop = $('feed').scrollHeight
@@ -596,6 +611,7 @@ document.addEventListener('click', async (e) => {
   if (op === 'reuse' || op === 'review') {
     selectView('chat')
     $('memory').value = j.id
+    if (j.confidential) $('confidential').checked = true
     $('task').value = op === 'review' ? 'Проверь решение и предложи тесты.' : ''
     $('target').value = op === 'reuse' && agent(j.aid)?.enabled && !agent(j.aid)?.blocked ? j.aid : target()
     route()

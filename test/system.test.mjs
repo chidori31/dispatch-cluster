@@ -201,6 +201,11 @@ test('Cluster: leases, roles, modes, takeover, restart, cloud gate', async () =>
       },
     })
     await send({ op: 'lead', id })
+    for (const target of [id, 'team', 'lead', 'codex']) {
+      await assert.rejects(send({ op: 'submit', target, task: 'local only', confidential: true }))
+    }
+    await assert.rejects(mcp({ op: 'submit', target: id, task: 'local only', confidential: true }))
+    assert.equal(calls, 0)
     const { ids } = await send({ op: 'submit', target: 'lead', task: 'hello' })
     assert.equal(calls, 0)
     await send({ op: 'approve', id: ids[0] })

@@ -224,6 +224,15 @@ function submit(b, who = 'Владелец') {
     history.push(x)
   }
   const context = history.reverse().map(x => `Задание: ${x.original || x.task}\nОтвет ${x.name}: ${x.answer || ''}${x.cut ? '\n[Ответ был ограничен при генерации]' : ''}`).join('\n\n')
+  if (b.confidential !== undefined && typeof b.confidential !== 'boolean')
+    fail('Неверный режим конфиденциальности')
+  const confidential = b.confidential === true || history.some(j => j.confidential)
+  if (confidential) {
+    const target = agent(b.target)
+    if (who !== 'Владелец' || !local(target) || target.node === 'NOMAD' ||
+        /cloud/i.test(target.model) || ['team', 'lead'].includes(b.target))
+      fail('Конфиденциальная задача требует прямого выбора локального агента Ollama на TITAN')
+  }
   const group = randomUUID(),
     src = S.lead === 'owner' ? 'Владелец · руководитель' : who
   let out = []
@@ -254,7 +263,7 @@ function submit(b, who = 'Владелец') {
         { ids, original: t },
       ),
     ]
-  } else out = [queue(agent(b.target), t, src, group)]
+  } else out = [queue(agent(b.target), t, src, group, 'direct', { confidential })]
   if (parent) {
     for (const j of out) {
       j.parent = parent.id
@@ -383,6 +392,7 @@ function remote(name, b) {
   }
   if (current) return {}
   const j = candidates().find((x) =>
+    (!x.confidential || (name === 'TITAN' && local(agent(x.aid)))) &&
     available(agent(x.aid), name) &&
     !(x.lastFailure?.node === name && x.retryAfter > now())
   )
@@ -644,6 +654,7 @@ function act(b) {
     case 'submit':
       return { ids: submit(b) }
     case 'approve': {
+      if (j?.confidential) fail('Внешняя отправка запрещена')
       if (j?.state !== 'approval') fail('Поручение уже обработано')
       const t = agent(j.aid)
       if (
@@ -678,6 +689,8 @@ function act(b) {
   return {}
 }
 function bridge(b) {
+  if (b.op === 'submit' && b.confidential !== undefined)
+    fail('Конфиденциальные задачи доступны только владельцу')
   const agents = S.agents.filter(
     (a) => a.enabled && !a.blocked && a.type !== 'Codex',
   )

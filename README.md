@@ -205,3 +205,9 @@ DISPATCH_HTTP_DAILY_LIMIT limits approved provider HTTP attempts per server data
 ### Streaming HTTP providers
 
 Approved OpenAI, Compatible, DeepSeek, Anthropic, CustomMessages, Responses and CustomResponses jobs request SSE by default. Set DISPATCH_SSE=0 for JSON-only deployments. A JSON response to a stream request is accepted. No second paid request is issued on a protocol error. The job state exposes in-memory partial text until a terminal event. Missing termination fails the job and discards the preview. Usage comes from provider frames when supplied. The 1 MiB cap applies to the whole encoded response including event metadata. Run node --test test/gateway.test.mjs test/system.test.mjs for byte-split fixtures, interrupted and successful loopback responses and restart checks.
+
+### Confidential routing
+
+Check the confidential option or send confidential=true on the owner submit action. Choose a single Ollama agent configured for AUTO or TITAN. If TITAN is unavailable the job waits. NOMAD cannot claim it. Team, lead, external providers and Codex are denied. A follow-up inherits the restriction even if the caller passes false. The MCP bridge cannot submit marked jobs or read owner jobs.
+
+This is an explicit routing control. Unmarked text is not classified automatically. Owner state and the local database still contain task text. Use trusted local models on a trusted Ollama installation. Run npm test with RUN_OLLAMA_FAILOVER=1 to exercise TITAN.
