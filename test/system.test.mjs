@@ -108,6 +108,15 @@ test('Cluster: leases, roles, modes, takeover, restart, cloud gate', async () =>
     assert.match(followTask.prompt, /Fix it/)
     await finish(followTask.token, 'Fixed')
     assert.equal((await send()).jobs.find(j => j.id === follow).parent, mid)
+    const quoteId = (await send({ op: 'quote', target: high,
+      task: 'SKU PART42 quantity 2', catalog: { PART42: 1050 } })).ids[0]
+    const quoteTask = (await beat()).task
+    assert.deepEqual(JSON.parse(quoteTask.prompt).knownSkus, ['PART42'])
+    assert.ok(quoteTask.format)
+    assert.ok(!quoteTask.prompt.includes('1050'))
+    await finish(quoteTask.token, '{"items":[{"sku":"PART42","quantity":2}]}')
+    const quote = (await send()).jobs.find(j => j.id === quoteId)
+    assert.equal(JSON.parse(quote.answer).totalKopecks, '2100')
     await send({ op: 'clear' })
     await send({ op: 'lead', id: 'owner' })
     await assert.rejects(mcp({ op: 'submit', target: low, task: 'test' }))

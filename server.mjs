@@ -1,3 +1,4 @@
+import { parseQuote, quotePrompt, quoteSchema, quoteSystem } from './quote-request.mjs'
 import http from 'node:http'
 import { DatabaseSync } from 'node:sqlite'
 import { randomBytes, randomUUID, createHash } from 'node:crypto'
@@ -277,6 +278,8 @@ function finish(j, r) {
           state(x, 'limit', 'Провайдер приостановлен')
     }
   } else {
+    if (j.stage === 'quote')
+      r = { ...r, text: JSON.stringify(parseQuote(j.catalog, j.task, r.cut ? '' : r.text)) }
     j.answer = safe(r.text)
     j.cut = !!r.cut || String(r.text).length > 32000
     j.input = Number.isFinite(r.input) ? r.input : null
@@ -384,6 +387,7 @@ function remote(name, b) {
       task: {
         token: j.lease,
         prompt: j.prompt,
+        ...(j.stage === 'quote' ? { format: quoteSchema, system: quoteSystem } : {}),
         model: j.model,
         ctx: agent(j.aid).ctx,
         think: agent(j.aid).think,
@@ -565,6 +569,21 @@ function act(b) {
       reroute()
       save('Ключ NOMAD заменён')
       return { key: k }
+    }
+    case 'quote': {
+      const target = agent(b.target)
+      const task = str(b.task, 4000)
+      const catalog = b.catalog
+      if (!target || target.type !== 'Ollama' || !task || task !== safe(task) ||
+          String(b.task).length > 4000 || !catalog || Array.isArray(catalog) ||
+          typeof catalog !== 'object' || Object.keys(catalog).length > 100 ||
+          Object.entries(catalog).some(([sku, price]) => !/^[\p{L}\p{N}_-]{1,64}$/u.test(sku) ||
+                                                  !Number.isSafeInteger(price) || price < 0))
+        fail('Укажите локального агента, заявку и каталог в копейках')
+      const j = queue(target, task, 'Владелец', randomUUID(), 'quote', { catalog })
+      j.prompt = quotePrompt(catalog, task)
+      save('Заявка поставлена в очередь')
+      return { ids: [j.id] }
     }
     case 'submit':
       return { ids: submit(b) }
