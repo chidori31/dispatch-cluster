@@ -14,10 +14,21 @@
           /></svg
         >DISPATCH<small>CLUSTER / 02</small>
       </div>
-      <nav id="navigation" aria-label="Разделы"><button type="button" data-view="chat" aria-current="page">Чат</button><button type="button" data-view="team">Команда</button><button type="button" data-view="system">Система</button></nav>
+      <nav id="navigation" aria-label="Разделы"><button type="button" data-view="chat" aria-current="page">Чат</button><button type="button" data-view="queue">Очередь</button><button type="button" data-view="team">Команда</button><button type="button" data-view="system">Система</button></nav>
       <button id="stop">Пауза</button>
     </header>
     <main data-view="chat">
+      <section id="queue-panel" aria-labelledby="queue-title">
+        <h1 id="queue-title">Очередь задач</h1>
+        <p id="queue-stats" role="status"></p>
+        <div class="queue-tools">
+          <label>Поиск<input type="search" id="queue-query" placeholder="Задача, модель или агент"></label>
+          <label>Статус<select id="queue-state"><option value="">Все статусы</option></select></label>
+          <label>Узел<select id="queue-node"><option value="">Все узлы</option><option>TITAN</option><option>NOMAD</option><option>API</option></select></label>
+          <button type="button" id="queue-reset">Сбросить</button>
+        </div>
+        <div id="queue-list"></div>
+      </section>
       <aside id="system-panel"><h2>Система</h2><h3>Режим работы</h3><div id="modes"></div>
         <h3>Вычислительные узлы</h3>
         <div id="nodes"></div>

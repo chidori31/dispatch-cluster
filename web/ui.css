@@ -461,3 +461,36 @@ button:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2p
 .project-list small { overflow-wrap: anywhere; }
 #new-project { display: grid; gap: 10px; }
 #new-project label { display: grid; gap: 4px; }
+
+main[data-view=queue] > :not(#queue-panel) {display:none}
+#queue-panel {max-width:980px;margin:auto;padding:28px 0;overflow-wrap:anywhere}
+#queue-panel h1 {font:400 clamp(29px,4vw,42px)/1.2 Georgia,serif}
+#queue-stats {color:var(--acid);margin:12px 0 24px}
+.queue-tools {display:grid;grid-template-columns:2fr 1fr 1fr auto;align-items:end;gap:14px;padding-bottom:20px;border-bottom:1px solid var(--line)}
+.queue-tools label {display:grid;gap:6px;color:var(--dim);font-size:14px;min-width:0}
+.queue-tools :is(input,select,button) {min-height:44px;width:100%;min-width:0;font-size:15px}
+.queue-tools input:focus-visible {outline:2px solid var(--acid)}
+#queue-list article {display:flex;justify-content:space-between;align-items:center;gap:20px;padding:20px 0}
+#queue-list h2 {font:500 18px/1.35 'Segoe UI',sans-serif;letter-spacing:normal;text-transform:none;margin:5px 0}
+#queue-list article>div {min-width:0}
+#queue-list article>div:last-child {display:flex;align-items:center;gap:12px;flex-shrink:0}
+#queue-list small {display:block;font-size:14px}
+#queue-list .retry {color:#ffd09c}
+.queue-empty {padding:24px 0}
+@media(max-width:850px) {
+ header {flex-wrap:wrap;height:auto}
+ #navigation {order:3;width:100%;justify-content:center}
+ .queue-tools {grid-template-columns:repeat(2,minmax(0,1fr))}
+ #queue-list article {display:block}
+ #queue-list article>div:last-child {margin-top:12px;flex-wrap:wrap}
+}
+@media(max-width:540px) {
+ #navigation {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ #navigation button {padding:9px 4px;min-height:43px}
+ header {padding:10px 12px}
+ #stop {font-size:13px;padding:8px}
+ .queue-tools label:first-child,.queue-tools button {grid-column:1/-1}
+ #chat-panel {height:auto;min-height:0}
+ #feed {max-height:58vh;flex:auto}
+ #chat-panel .heading {flex-wrap:wrap}
+}

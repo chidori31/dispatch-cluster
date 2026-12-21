@@ -268,6 +268,15 @@ function submit(b, who = 'Владелец') {
 function finish(j, r) {
   const a = agent(j.aid)
   if (r.error) {
+    const retryable = /^(Ollama HTTP (404|408|5\d\d)|Таймаут Ollama|Ошибка генерации Ollama|Пустой ответ или поток оборвался|fetch failed|Пустой ответ)$/
+    if (local(a) && retryable.test(r.error) && j.retries < 3) {
+      j.retries++
+      j.lastFailure = { node: j.on, reason: safe(r.error, 120), at: now() }
+      j.retryAfter = now() + 5000 * 2 ** (j.retries - 1)
+      state(j, 'queued', 'Сбой модели. Ожидается повторное назначение.')
+      save(j.name + ' · ' + j.on + ' · повтор ' + j.retries)
+      return
+    }
     const quota = /HTTP (429|402)|Лимит Codex/.test(r.error)
     state(j, quota ? 'limit' : 'error', safe(r.error, 240))
     if (quota) {
@@ -373,7 +382,10 @@ function remote(name, b) {
     return {}
   }
   if (current) return {}
-  const j = candidates().find((x) => available(agent(x.aid), name))
+  const j = candidates().find((x) =>
+    available(agent(x.aid), name) &&
+    !(x.lastFailure?.node === name && x.retryAfter > now())
+  )
   if (j) {
     const a = agent(j.aid)
     if (j.parent && Buffer.byteLength(j.prompt, 'utf8') > (a.ctx - Math.min(a.maxOutput || 4096, a.ctx / 2)) * 2) {

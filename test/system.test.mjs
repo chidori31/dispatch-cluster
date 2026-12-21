@@ -160,6 +160,21 @@ test('Cluster: leases, roles, modes, takeover, restart, cloud gate', async () =>
     await start()
     assert.equal((await send()).jobs.length, 2)
     assert((await finish((await beat()).task.token)).accepted)
+    const retryId = (await send({ op: 'submit', target: high, task: 'local outage' })).ids[0]
+    const beforeFailure = (await beat()).task
+    const failed = await send({op:'finish',token:beforeFailure.token,error:'Ollama HTTP 503'},w,'/node')
+    assert(failed.accepted)
+    assert.equal((await beat()).task, undefined)
+    assert.equal((await finish(beforeFailure.token)).accepted,false)
+    await stop()
+    await start()
+    const savedRetry = (await send()).jobs.find(j=>j.id===retryId)
+    assert.equal(savedRetry.state,'queued')
+    assert.equal(savedRetry.retries,1)
+    assert.equal(savedRetry.lastFailure.node,'NOMAD')
+    assert.equal(savedRetry.lastFailure.reason,'Ollama HTTP 503')
+    await send({op:'cancel',id:retryId})
+    assert.equal((await send()).jobs.find(j=>j.id===retryId).state,'cancelled')
     await send({ op: 'block', id: 'codex' })
     await send({ op: 'lead', id: high })
     // A single worker still receives a leader summary.

@@ -125,7 +125,42 @@ function route() {
         : 'Личное поручение'
 }
 $('target').onchange = route
+for (const [value,label] of Object.entries(states)) {
+  $('queue-state').add(new Option(label,value))
+}
+for (const id of ['queue-query','queue-state','queue-node']) {
+  $(id).oninput = drawQueue
+}
+$('queue-reset').onclick = () => {
+  for(const id of ['queue-query','queue-state','queue-node']) $(id).value=''
+  drawQueue()
+  $('queue-query').focus()
+}
+function drawQueue() {
+  if(!s)return
+  const filter=$('queue-state').value, node=$('queue-node').value
+  const query=$('queue-query').value.trim().toLowerCase()
+  const matching=s.jobs.filter(j=>
+    (!filter||j.state===filter)&&(!node||j.on===node)&&
+    [j.name,j.model,j.task,j.id].some(x=>String(x??'').toLowerCase().includes(query)))
+  const counts=state=>s.jobs.filter(j=>j.state===state).length
+  const summary='Показано '+matching.length+' из '+s.jobs.length+' · В очереди '+counts('queued')+' · В работе '+counts('running')+' · Ошибок '+counts('error')
+  if($('queue-stats').textContent!==summary)$('queue-stats').textContent=summary
+  render('queue-list', matching.map(j=>{
+    const failure=j.lastFailure
+    const history=failure?'<small class="retry">Последний сбой · '+esc(failure.node)+' · '+esc(failure.reason)+' · '+when(failure.at)+'</small>':''
+    const status=j.state==='queued'&&j.on?'Последний узел: '+j.on:j.on||'Без назначения'
+    return '<article><div><time>'+when(j.at)+' · '+esc(j.id.slice(0,8))+'</time>'+
+      '<h2>'+esc(j.task.slice(0,135))+(j.task.length>135?'…':'')+'</h2>'+
+      '<small>'+esc(j.name)+' · '+esc(j.model)+' · '+esc(status)+' · Повторов: '+(j.retries||0)+'</small>'+
+      history+(j.note?'<p>'+esc(j.note)+'</p>':'')+'</div><div><b class="'+
+      (['error','limit'].includes(j.state)?'bad':'green')+'">'+esc(states[j.state])+'</b>'+
+      button('show',j.id,'Открыть')+
+      (['queued','running','approval'].includes(j.state)?button('cancel',j.id,'Отменить'):'')+'</div></article>'
+  }).join('') || '<p class="queue-empty">'+(s.jobs.length?'Задач с такими параметрами нет.':'Задач пока нет. Создайте поручение в чате.')+'</p>')
+}
 function draw() {
+  drawQueue()
   const human = s.lead === 'owner',
     aa = [...s.agents].sort((a, b) => b.priority - a.priority),
     jobs = s.jobs
