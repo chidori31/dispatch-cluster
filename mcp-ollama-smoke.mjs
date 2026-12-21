@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { quoteFromRequest } from './quote-request.mjs'
 
@@ -29,6 +31,55 @@ function toolsCall(script, tool, env, inputs) {
 const temp = realpathSync(tmpdir())
 const root = mkdtempSync(join(temp, 'dispatch-mcp-ollama-'))
 const cpuOnly = process.argv.includes('--cpu')
+const queued = process.argv.includes('--queued')
+
+async function queueQuote(task, catalog) {
+  const proc = spawn(process.execPath, [fileURLToPath(new URL('./server.mjs', import.meta.url))], {
+    env: { ...process.env, DISPATCH_HOME: join(root, 'controller'), DISPATCH_PORT: '0',
+      DISPATCH_PROJECT: 'portfolio-smoke', DISPATCH_PROJECT_CHILD: '', DISPATCH_WRITE: '',
+      DISPATCH_OLLAMA_CPU: cpuOnly ? '1' : '0' },
+    stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
+  })
+  const exit = once(proc, 'exit')
+  try {
+    const [message] = await Promise.race([
+      once(proc, 'message', { signal: AbortSignal.timeout(10_000) }),
+      exit.then(() => { throw Error('Dispatch controller exited before readiness') }),
+    ])
+    const url = new URL(message.url)
+    const headers = { Authorization: 'Bearer ' + url.hash.slice(1) }
+    const call = async body => {
+      const response = await fetch(url.origin + (body ? '/action' : '/state'), {
+        method: body ? 'POST' : 'GET', headers, body: body && JSON.stringify(body),
+        signal: AbortSignal.timeout(5000),
+      })
+      if (!response.ok) throw Error(`Dispatch HTTP ${response.status}`)
+      return response.json()
+    }
+    const { id } = await call({ op: 'agent', agent: { name: 'Portfolio quote', role: 'QA',
+      type: 'Ollama', node: 'TITAN', model: 'qwen2.5-coder:7b', ctx: 2048,
+      maxOutput: 512, think: 'off', priority: 90, enabled: true, inTeam: true } })
+    const { ids: [jobId] } = await call({ op: 'quote', target: id, task, catalog })
+    const deadline = performance.now() + 240_000
+    while (performance.now() < deadline) {
+      const snapshot = await call()
+      const job = snapshot.jobs.find(row => row.id === jobId)
+      if (job.state === 'done') {
+        assert.equal(job.on, 'TITAN')
+        const approval = await call({ op: 'quote_approve', id: jobId, version: job.quoteVersion })
+        assert.deepEqual(approval, { version: job.quoteVersion, approved: true })
+        return { result: JSON.parse(job.answer), generation: { model: job.model, node: job.on,
+          promptTokens: job.input, responseTokens: job.output }, approved: true }
+      }
+      if (['error', 'cancelled', 'limit'].includes(job.state)) throw Error(`Quote ended in ${job.state}`)
+      await delay(500)
+    }
+    throw Error('Timed out waiting for the queued quote')
+  } finally {
+    if (proc.pid && proc.exitCode === null && proc.signalCode === null) proc.kill()
+    if (proc.pid) await exit
+  }
+}
 try {
   const fixture = join(root, 'collection.json')
   writeFileSync(fixture, JSON.stringify([
@@ -59,8 +110,12 @@ try {
   assert.deepEqual(price.payload.rows, [{ kopecks: '1050' }])
 
   const started = performance.now()
-  let generation
-  const result = await quoteFromRequest({ PART42: Number(price.payload.rows[0].kopecks) }, source.excerpt,
+  const catalog = { PART42: Number(price.payload.rows[0].kopecks) }
+  let generation, approved, result
+  if (queued) {
+    ({ result, generation, approved } = await queueQuote(source.excerpt, catalog))
+  } else {
+    result = await quoteFromRequest(catalog, source.excerpt,
     async (url, options) => {
       if (cpuOnly) {
         const request = JSON.parse(options.body)
@@ -74,10 +129,12 @@ try {
       }
       return response
     }, 240_000)
+  }
   assert.equal(generation.model, 'qwen2.5-coder:7b')
   assert.deepEqual(result, { status: 'draft', currency: 'RUB', totalKopecks: '2100',
     lines: [{ sku: 'PART42', quantity: 2, subtotalKopecks: '2100' }] })
-  console.log(JSON.stringify({ result, generation, cpuOnly, modelCallMs: Math.round(performance.now() - started),
+  console.log(JSON.stringify({ result, generation, cpuOnly, queued, approved,
+    elapsedMs: Math.round(performance.now() - started),
     rejectedDocumentRequest: blockedDocument.error, rejectedDataset: blockedData.error }))
 } finally {
   if (dirname(realpathSync(root)) === temp) rmSync(root, { recursive: true, force: true })

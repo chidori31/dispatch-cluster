@@ -157,7 +157,11 @@ export async function generate(task, signal, partial) {
       stream: true,
       keep_alive: 0,
       ...(task.think === 'on' ? { think: true } : task.think === 'off' ? { think: false } : {}),
-      options: { num_ctx: task.ctx, num_predict: Math.min(task.maxOutput || 4096, task.ctx / 2) },
+      options: {
+        num_ctx: task.ctx,
+        num_predict: Math.min(task.maxOutput || 4096, task.ctx / 2),
+        ...(process.env.DISPATCH_OLLAMA_CPU === '1' ? { num_gpu: 0 } : {}),
+      },
       ...(task.format ? { format: task.format } : {}),
       messages: [
         ...(task.system ? [{ role: 'system', content: task.system }] : []),

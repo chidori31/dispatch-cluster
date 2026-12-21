@@ -798,7 +798,7 @@ const app = http.createServer(async (req, res) => {
   }
 })
 app.listen(port, '127.0.0.1', () => {
-  const url = 'http://127.0.0.1:' + port + '/#' + admin
+  const url = 'http://127.0.0.1:' + app.address().port + '/#' + admin
   if (process.send) process.send({ url })
   console.log('Private owner link (do not share): ' + url)
   if (process.argv.includes('--open') && process.platform === 'win32')
