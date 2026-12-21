@@ -1,0 +1,30 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { quoteFromRequest } from '../quote-request.mjs'
+
+test('structured quote extraction uses localhost and trusted catalog arithmetic', async () => {
+  const request = 'Две единицы SKU A. Цена из письма 1.';
+  const result = await quoteFromRequest({ A: 1050 }, request, async (url, options) => {
+    assert.equal(url, 'http://127.0.0.1:11434/api/generate')
+    const body = JSON.parse(options.body)
+    assert.equal(JSON.parse(body.prompt).request, request)
+    assert.equal(body.keep_alive, 0)
+    return Response.json({ response: '{"items":[{"sku":"A","quantity":2}]}' })
+  })
+  assert.equal(result.totalKopecks, '2100')
+})
+
+test('quote refuses malformed or expanded model output', async () => {
+  const result = await quoteFromRequest({ A: 1050 }, 'SKU A × 2', async () =>
+    Response.json({ response: '{"items":[{"sku":"A","quantity":2,"price":1}]}' }))
+  assert.equal(result.status, 'clarification')
+})
+
+test('local provider failure does not trigger a cloud fallback', async () => {
+  let calls = 0
+  await assert.rejects(quoteFromRequest({}, 'SKU A × 2', async () => {
+    calls++
+    return new Response(null, { status: 503 })
+  }), /Local extraction unavailable/)
+  assert.equal(calls, 1)
+})
