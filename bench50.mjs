@@ -32,8 +32,15 @@ async function run(id) {
     quantity
   const route =
     mode === 'router'
-      ? routeQuote(catalog, { sku, quantity }, os.freemem(), baseModel)
+      ? routeQuote(
+          catalog,
+          { sku, quantity },
+          os.freemem(),
+          baseModel,
+          process.env.DISPATCH_ROUTE_PROFILE,
+        )
       : { model: baseModel }
+  if (route.action === 'defer') throw Error('Insufficient memory for inference')
   const model = route.model
   if (route.action === 'clarify') {
     appendFileSync(
@@ -65,34 +72,59 @@ async function run(id) {
   const before = cpu(),
     t = performance.now()
   try {
-    const res = await fetch('http://127.0.0.1:11434/api/chat', {
-      method: 'POST',
-      body: JSON.stringify({
-        model,
-        messages: [{ role: 'user', content: prompt }],
-        stream: true,
-        keep_alive: '3m',
-        options: {
-          num_gpu: 0,
-          num_ctx: 512,
-          num_predict: 4,
-          temperature: 0,
-          seed: 42,
-        },
-      }),
-      signal: AbortSignal.timeout(120000),
-    })
-    let answer = ''
-    for await (const line of createInterface({
-      input: (await import('node:stream')).Readable.fromWeb(res.body),
-    })) {
-      const p = JSON.parse(line)
-      if (p.error) throw Error(p.error)
-      if (p.message.content) row.ttft ??= performance.now() - t
-      answer += p.message.content
-      if (p.done) row.tps = (p.eval_count * 1e9) / p.eval_duration
+    const attempts = []
+    async function infer(model) {
+      const attempt = { model }
+      attempts.push(attempt)
+      row.calls = attempts.length
+      row.attempts = attempts
+      const t = performance.now()
+      const res = await fetch('http://127.0.0.1:11434/api/chat', {
+        method: 'POST',
+        body: JSON.stringify({
+          model,
+          messages: [{ role: 'user', content: prompt }],
+          stream: true,
+          keep_alive: '3m',
+          options: {
+            num_gpu: 0,
+            num_ctx: 512,
+            num_predict: 4,
+            temperature: 0,
+            seed: 42,
+          },
+        }),
+        signal: AbortSignal.timeout(120000),
+      })
+      let answer = ''
+      for await (const line of createInterface({
+        input: (await import('node:stream')).Readable.fromWeb(res.body),
+      })) {
+        const p = JSON.parse(line)
+        if (p.error) throw Error(p.error)
+        if (p.message.content) attempt.ttft ??= performance.now() - t
+        answer += p.message.content
+        if (p.done) attempt.tps = (p.eval_count * 1e9) / p.eval_duration
+      }
+      attempt.answer = answer.trim()
+      attempt.ms = performance.now() - t
+      return attempt
     }
-    row.answer = answer.trim()
+    const first = await infer(model)
+    let final = first
+    if (
+      mode === 'router' &&
+      process.env.DISPATCH_ROUTE_PROFILE === 'compact' &&
+      process.env.DISPATCH_SECOND_OPINION !== '0' &&
+      model === 'qwen2.5:0.5b' &&
+      first.answer !== 'D' &&
+      os.freemem() >= 2 * 1024 ** 3
+    ) {
+      final = await infer('qwen2.5-coder:1.5b')
+    }
+    row.answer = final.answer
+    row.ttft = first.ttft
+    row.tps = final.tps
     row.correct = row.answer === expected
     row.success = row.correct
     if (agent && row.answer === 'D') {

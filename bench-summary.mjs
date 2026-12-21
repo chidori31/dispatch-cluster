@@ -13,20 +13,36 @@ const median = (values) => {
   )
 }
 const summary = {}
-for (const mode of ['single', 'parallel', 'agent', 'router']) {
+const modes = process.argv[3]
+  ? [process.argv[3]]
+  : ['single', 'parallel', 'agent', 'router']
+for (const mode of modes) {
   const sample = rows.filter((row) => row.mode === mode)
   if (sample.length !== 50 || new Set(sample.map((row) => row.id)).size !== 50)
     throw Error('Expected 50 distinct cases for ' + mode)
   const calls = sample.filter((row) => row.calls)
   const tools = sample.filter((row) => 'tool' in row)
+  const attempts = calls.flatMap((row) => row.attempts ?? [row])
   summary[mode] = {
+    attemptsByModel: Object.fromEntries(
+      [...new Set(attempts.map((a) => a.model))].map((model) => [
+        model,
+        attempts.filter((a) => a.model === model).length,
+      ]),
+    ),
     total: sample.length,
     success: sample.filter((row) => row.success).length,
     correct: sample.filter((row) => row.correct).length,
     toolCalls: tools.length,
     toolSuccess: tools.filter((row) => row.tool).length,
-    models: [...new Set(calls.map((row) => row.model))],
-    calls: calls.length,
+    models: [
+      ...new Set(
+        calls.flatMap(
+          (row) => row.attempts?.map((a) => a.model) ?? [row.model],
+        ),
+      ),
+    ],
+    calls: calls.reduce((sum, row) => sum + row.calls, 0),
     elapsedSeconds: Math.max(...sample.map((row) => row.end)) / 1000,
     medianTTFTms: median(calls.map((row) => row.ttft)),
     medianCallMs: median(calls.map((row) => row.ms)),
