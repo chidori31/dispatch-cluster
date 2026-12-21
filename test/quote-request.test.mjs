@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { quoteFromRequest } from '../quote-request.mjs'
 
 test('structured quote extraction uses localhost and trusted catalog arithmetic', async () => {
-  const request = 'Две единицы SKU A. Цена из письма 1.';
+  const request = '2 единицы SKU A. Цена из письма 1.';
   const result = await quoteFromRequest({ A: 1050 }, request, async (url, options) => {
     assert.equal(url, 'http://127.0.0.1:11434/api/generate')
     const body = JSON.parse(options.body)
@@ -27,4 +27,14 @@ test('local provider failure does not trigger a cloud fallback', async () => {
     return new Response(null, { status: 503 })
   }), /Local extraction unavailable/)
   assert.equal(calls, 1)
+})
+
+test('a known SKU or quantity hallucinated by the model is not quoted', async () => {
+  const mock = async () => Response.json({
+    response: '{"items":[{"sku":"A","quantity":2}]}',
+  })
+  for (const request of ['SKU AB, quantity 2', 'SKU A, quantity 12']) {
+    const result = await quoteFromRequest({ A: 1050 }, request, mock)
+    assert.deepEqual(result, { status: 'clarification', missing: ['source_evidence'] })
+  }
 })

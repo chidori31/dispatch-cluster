@@ -32,5 +32,9 @@ export async function quoteFromRequest(catalog, request, fetcher = fetch) {
         !item || Object.keys(item).length !== 2 || typeof item.sku !== 'string' ||
         !Number.isSafeInteger(item.quantity) || item.quantity < 1))
     return { status: 'clarification', missing: ['extraction'] }
+  const sourceTokens = new Set(request.match(/[\p{L}\p{N}_-]+/gu) ?? [])
+  if (extraction.items.some(item => !sourceTokens.has(item.sku) ||
+      !sourceTokens.has(String(item.quantity))))
+    return { status: 'clarification', missing: ['source_evidence'] }
   return draftQuote(catalog, extraction.items)
 }
