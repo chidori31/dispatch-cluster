@@ -605,20 +605,41 @@ document.addEventListener('click', async (e) => {
   if (op === 'quote_version') {
     const version = j.quoteVersion
     const items = JSON.parse(j.answer).lines.map(({ sku, quantity }) => ({ sku, quantity }))
-    modal('<h2>Черновик предложения</h2><pre>' + esc(j.answer) +
+    modal('<h2>Черновик предложения</h2><p id="version-label">Версия ' + esc(version.slice(0,8)) + (j.quoteApproval ? ' · согласована' : ' · на проверке') + '</p><pre>' + esc(j.answer) +
       '</pre><button type="button" class="lime" id="approve-quote">Согласовать эту версию</button>' +
       '<form id="revise-quote"><label for="quote-items">Позиции и количество (JSON)</label>' +
       '<textarea id="quote-items" required>' + esc(JSON.stringify(items, null, 2)) +
       '</textarea><button type="submit">Сохранить новую версию</button></form>')
-    $('approve-quote').onclick = async () => {
-      await act({ op: 'quote_approve', id, version })
-      dialog.close()
+    const input = $('quote-items')
+    const initial = input.value
+    const approve = $('approve-quote')
+    const save = $('revise-quote').querySelector('button')
+    input.oninput = () => {
+      approve.disabled = !!j.quoteApproval || input.value !== initial
     }
-    $('revise-quote').onsubmit = async event => {
+    input.oninput()
+    const change = async op => {
+      approve.disabled = save.disabled = input.disabled = true
+      try {
+        let items
+        if (op === 'quote_revise') {
+          try { items = JSON.parse(input.value) }
+          catch { throw Error('Проверьте синтаксис JSON в списке позиций') }
+        }
+        await act({ op, id, version, items })
+        if (input.isConnected) dialog.close()
+      } catch (reason) {
+        if (input.isConnected) {
+          input.disabled = save.disabled = false
+          input.oninput()
+          error(reason)
+        }
+      }
+    }
+    approve.onclick = () => change('quote_approve')
+    $('revise-quote').onsubmit = event => {
       event.preventDefault()
-      const items = JSON.parse($('quote-items').value)
-      await act({ op: 'quote_revise', id, version, items })
-      dialog.close()
+      return change('quote_revise')
     }
     return
   }
