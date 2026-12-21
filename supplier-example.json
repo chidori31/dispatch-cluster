@@ -1,0 +1,8 @@
+{
+  "items": [{"sku":"PART42","quantity":2},{"sku":"CASE7","quantity":3}],
+  "suppliers": [
+    {"name":"Поставщик А","currency":"RUB","catalog":{"PART42":1000,"CASE7":300},"deliveryKopecks":250},
+    {"name":"Поставщик Б","currency":"RUB","catalog":{"PART42":1050,"CASE7":320},"deliveryKopecks":0},
+    {"name":"Поставщик В","currency":"RUB","catalog":{"CASE7":290},"deliveryKopecks":0}
+  ]
+}
