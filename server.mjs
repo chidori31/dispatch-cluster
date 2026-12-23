@@ -1,3 +1,4 @@
+import { selectQueuedJob } from './queue-selection.mjs'
 import { draftQuote } from './quote-draft.mjs'
 import { parseQuote, quotePrompt, quoteSchema, quoteSystem } from './quote-request.mjs'
 import http from 'node:http'
@@ -142,13 +143,6 @@ function available(a, n) {
     (!/titan-q8|Qwen3\.8-27B-Q8/i.test(a.model) || (live[n].stats.max - live[n].stats.vram >= 6000)) &&
     !(live[n].stats.temp >= 82)
   )
-}
-function candidates() {
-  return S.jobs
-    .filter((j) => j.state === 'queued' && canRun(agent(j.aid)))
-    .sort(
-      (a, b) => agent(b.aid).priority - agent(a.aid).priority || a.at - b.at,
-    )
 }
 function runningOn(n) {
   return S.jobs.find((j) => j.state === 'running' && j.kind === 'Ollama' && j.on === n)
@@ -391,11 +385,9 @@ function remote(name, b) {
     return {}
   }
   if (current) return {}
-  const j = candidates().find((x) =>
-    (!x.confidential || (name === 'TITAN' && local(agent(x.aid)))) &&
-    available(agent(x.aid), name) &&
-    !(x.lastFailure?.node === name && x.retryAfter > now())
-  )
+  const j = selectQueuedJob({
+    jobs: S.jobs, agents: S.agents, node: name, now: now(), canRun, local, available,
+  })
   if (j) {
     const a = agent(j.aid)
     if (j.parent && Buffer.byteLength(j.prompt, 'utf8') > (a.ctx - Math.min(a.maxOutput || 4096, a.ctx / 2)) * 2) {
