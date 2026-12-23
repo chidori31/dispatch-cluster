@@ -223,6 +223,20 @@ test('Cluster: leases, roles, modes, takeover, restart, cloud gate', async () =>
     assert.equal(limited.state, 'limit')
     assert.match(limited.note, /Дневной лимит/)
     assert.equal(calls, 1)
+    await send({ op: 'profile', name: 'TITAN', mode: 'CLIENT' })
+    const privateAgent = await send({ op: 'agent', agent: {
+      type: 'Ollama', node: 'AUTO', model: 'q:1', name: 'local', role: 'review', enabled: true,
+    } })
+    const privateJob = await send({ op: 'submit', target: privateAgent.id, confidential: true, task: 'private fixture' })
+    await stop()
+    await start()
+    const restored = (await send()).jobs.find(row => row.id === privateJob.ids[0])
+    assert.equal(restored.confidential, true)
+    assert.equal(restored.state, 'queued')
+    assert.equal((await beat()).task, undefined)
+    await assert.rejects(mcp({ op: 'read', id: restored.id }))
+    await assert.rejects(send({ op: 'approve', id: restored.id }))
+    await send({ op: 'cancel', id: restored.id })
     await send({ op: 'pair' })
     await assert.rejects(beat())
   } finally {
