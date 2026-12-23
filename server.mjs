@@ -1,3 +1,4 @@
+import { reserveRetry, restoreInterrupted, transitionJob } from './job-recovery.mjs'
 import { selectQueuedJob } from './queue-selection.mjs'
 import { draftQuote } from './quote-draft.mjs'
 import { parseQuote, quotePrompt, quoteSchema, quoteSystem } from './quote-request.mjs'
@@ -97,12 +98,7 @@ function save(msg) {
   )
 }
 function state(j, s, note = '') {
-  j.state = s
-  j.note = note
-  j.changed = now()
-  delete streams[j.id]
-  delete j.lease
-  delete j.deadline
+  transitionJob(j, s, note, now(), streams)
 }
 function interrupt(j, reason, requeue = false) {
   running.get(j.id)?.abort()
@@ -160,7 +156,7 @@ function reroute() {
     ) {
       if (
         local(a) && a?.enabled && !a.blocked &&
-        (!online(j.on) || j.deadline < now() ? ++j.retries <= 3 : true)
+        (!online(j.on) || j.deadline < now() ? reserveRetry(j, 'lease', now()) : true)
       )
         interrupt(j, 'Возвращено в очередь', true)
       else interrupt(j, 'Остановлено. Проверьте результат перед повтором.')
@@ -272,8 +268,7 @@ function finish(j, r) {
   const a = agent(j.aid)
   if (r.error) {
     const retryable = /^(Ollama HTTP (404|408|5\d\d)|Таймаут Ollama|Ошибка генерации Ollama|Пустой ответ или поток оборвался|fetch failed|Пустой ответ)$/
-    if (local(a) && retryable.test(r.error) && j.retries < 3) {
-      j.retries++
+    if (local(a) && retryable.test(r.error) && reserveRetry(j, 'model', now())) {
       j.lastFailure = { node: j.on, reason: safe(r.error, 120), at: now() }
       j.retryAfter = now() + 5000 * 2 ** (j.retries - 1)
       state(j, 'queued', 'Сбой модели. Ожидается повторное назначение.')
@@ -758,13 +753,7 @@ function snapshot() {
     })),
   }
 }
-for (const j of S.jobs)
-  if (j.state === 'running')
-    state(
-      j,
-      j.kind === 'Ollama' ? 'queued' : 'error',
-      'Перезапуск. Внешние вызовы не повторяются автоматически.',
-    )
+restoreInterrupted(S.jobs, state, now())
 save('Сервер запущен')
 
 const app = http.createServer(async (req, res) => {
