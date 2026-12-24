@@ -839,7 +839,7 @@ app.listen(port, '127.0.0.1', () => {
   if (process.argv.includes('--open') && process.platform === 'win32')
     spawn('explorer.exe', [url])
   setInterval(reroute, 3000)
-  nodeLoop(
+  if (process.env.DISPATCH_DISABLE_LOCAL_WORKER !== '1') nodeLoop(
     (b) => remote('TITAN', { ...b, op: 'beat' }),
     (b) => remote('TITAN', { ...b, op: 'finish' }),
     join(root, 'mining.json'),

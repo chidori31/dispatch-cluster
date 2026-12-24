@@ -69,6 +69,10 @@ export function packet(a, j) {
     data.max_completion_tokens = limit
   }
   if (p === 'Cloudflare') delete data.model
+  if (p === 'Groq' && /^openai\/gpt-oss-(20|120)b$/.test(m)) {
+    data.reasoning_format = 'hidden'
+    if (a.think === 'off') data.reasoning_effort = 'low'
+  }
   if (p === 'Exa')
     data = {
       query: t,

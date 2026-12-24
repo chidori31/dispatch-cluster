@@ -1,5 +1,5 @@
 const protocols = {
-  OpenAI: 'chat', Compatible: 'chat', DeepSeek: 'chat',
+  OpenAI: 'chat', Compatible: 'chat', DeepSeek: 'chat', Groq: 'chat',
   Responses: 'responses', CustomResponses: 'responses',
   Anthropic: 'messages', CustomMessages: 'messages',
 }
@@ -55,7 +55,8 @@ export async function readEvents(body, type, partial, progress = () => {}) {
             ['response.completed', 'response.incomplete'].includes(event.type))
         }
       }
-      const usage = event.usage ?? event.message?.usage ?? event.response?.usage
+      const usage = event.usage ?? event.message?.usage ?? event.response?.usage ??
+        (type === 'Groq' ? event.x_groq?.usage : undefined)
       input = usage?.prompt_tokens ?? usage?.input_tokens ?? input
       output = usage?.completion_tokens ?? usage?.output_tokens ?? output
       let delta
