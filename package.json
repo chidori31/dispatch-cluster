@@ -9,7 +9,7 @@
     "project": "node project.mjs",
     "worker": "node worker.mjs",
     "test": "node --test test/*.test.mjs",
-    "test:offline": "node --test test/business-mcp.test.mjs test/groq-failover.test.mjs test/gateway.test.mjs test/hybrid.test.mjs test/job-recovery.test.mjs test/providers.test.mjs test/queue-selection.test.mjs test/quote-request.test.mjs test/quote.test.mjs test/readonly-mcp.test.mjs test/route.test.mjs test/supplier-report.test.mjs",
+    "test:offline": "node --test test/business-mcp.test.mjs test/groq-failover.test.mjs test/gateway.test.mjs test/hybrid.test.mjs test/job-recovery.test.mjs test/paired.test.mjs test/providers.test.mjs test/queue-selection.test.mjs test/quote-request.test.mjs test/quote.test.mjs test/readonly-mcp.test.mjs test/route.test.mjs test/supplier-report.test.mjs",
     "benchmark": "node benchmark.mjs",
     "mcp-check": "node mcp-check.mjs"
   },
