@@ -293,8 +293,9 @@ function finish(j, r) {
     }
     j.answer = safe(r.text)
     j.cut = !!r.cut || String(r.text).length > 32000
-    j.input = Number.isFinite(r.input) ? r.input : null
-    j.output = Number.isFinite(r.output) ? r.output : null
+    j.input = Number.isSafeInteger(r.input) && r.input >= 0 ? r.input : null
+    j.output = Number.isSafeInteger(r.output) && r.output >= 0 ? r.output : null
+    j.firstTextMs = Number.isFinite(r.firstTextMs) && r.firstTextMs >= 0 ? r.firstTextMs : null
     state(j, 'done')
     if (j.stage === 'plan' && S.lead === j.aid && !j.cut) {
       for (const other of team(j.ids)) {

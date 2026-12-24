@@ -4,6 +4,46 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { cloud, urls, search } from '../providers.mjs'
 
+test('idle deadline covers headers and interrupted bodies, ignoring SSE heartbeats', { timeout: 8000 }, async t => {
+  let mode = 'headers'
+  const server = createServer((req, res) => {
+    req.resume()
+    if (mode === 'headers') return
+    if (mode === 'json') return res.write('{"choices":[')
+    if (mode === 'blank') return res.end(JSON.stringify({choices:[{message:{content:'  '}}]}))
+    res.writeHead(200, {'Content-Type':'text/event-stream'})
+    if (mode === 'success') {
+      res.write('data: {"choices":[{"delta":{"content":"ok"}}]}\n\n')
+      return res.end('data: [DONE]\n\n')
+    }
+    res.write(': heartbeat\n\n')
+    const timer = setInterval(() => res.write(': heartbeat\n\n'), 25)
+    res.once('close', () => clearInterval(timer))
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server,'listening')
+  t.after(() => { server.closeAllConnections(); server.close() })
+  const agent = {type:'Compatible',model:'fixture',url:'http://127.0.0.1:'+server.address().port}
+  const previews = []
+  const run = (ms, signal) => cloud(agent,{prompt:'test'},'',signal,text=>previews.push(text),ms)
+  await assert.rejects(run(-1), /Invalid DISPATCH_HTTP_IDLE_MS/)
+  for (mode of ['headers', 'json', 'heartbeat']) {
+    await assert.rejects(run(300), {name:'TimeoutError',message:'Provider idle timeout'})
+  }
+  assert.deepEqual(previews, [])
+  const cancel = new AbortController()
+  const pending = run(1500,cancel.signal)
+  cancel.abort(new Error('cancelled by operator'))
+  await assert.rejects(pending,/cancelled by operator/)
+  mode = 'blank'
+  await assert.rejects(run(1500),/Нет текстового ответа/)
+  mode = 'success'
+  const result = await run(1500)
+  assert.equal(result.text,'ok')
+  assert.deepEqual(previews,['ok'])
+  assert.ok(Number.isFinite(result.firstTextMs) && result.firstTextMs >= 0)
+})
+
 test('loopback gateway contracts and limits', async t => {
   let request, headers, reply, status = 200
   const server = createServer(async (req, res) => {

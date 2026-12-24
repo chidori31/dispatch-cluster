@@ -80,7 +80,36 @@ export function packet(a, j) {
   if (p === 'Firecrawl') data = { query: t, limit: 4 }
   return data
 }
-export async function cloud(a, j, key, signal, partial) {
+export async function cloud(a, j, key, signal, partial,
+  idleMs = Number(process.env.DISPATCH_HTTP_IDLE_MS ?? 120000)) {
+  if (!Number.isSafeInteger(idleMs) || idleMs < 1 || idleMs > 3600000)
+    throw Error('Invalid DISPATCH_HTTP_IDLE_MS')
+  const idle = new AbortController()
+  const deadline = signal ? AbortSignal.any([signal, idle.signal]) : idle.signal
+  const start = performance.now()
+  let firstTextMs, timer
+  function progress() {
+    clearTimeout(timer)
+    timer = setTimeout(() => idle.abort(new DOMException('Provider idle timeout', 'TimeoutError')), idleMs)
+    timer.unref()
+  }
+  progress()
+  try {
+    const result = await requestCloud(a, j, key, deadline, partial && (text => {
+      firstTextMs ??= performance.now() - start
+      partial(text)
+    }), progress)
+    if (firstTextMs !== undefined) result.firstTextMs = firstTextMs
+    return result
+  } catch (error) {
+    if (deadline.aborted) throw deadline.reason
+    throw error
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function requestCloud(a, j, key, signal, partial, progress) {
   const p = a.type,
     headers = { 'content-type': 'application/json' }
   if (key) headers.Authorization = 'Bearer ' + key
@@ -106,11 +135,13 @@ export async function cloud(a, j, key, signal, partial) {
     await r.body?.cancel()
     throw Error('HTTP ' + r.status)
   }
+  progress()
   if (data.stream && /^text\/event-stream\b/i.test(r.headers.get('content-type')))
-    return readEvents(r.body, p, partial)
+    return readEvents(r.body, p, partial, progress)
   const chunks = []
   let size = 0
   for await (const chunk of r.body ?? []) {
+    progress()
     size += chunk.length
     if (size > 2 ** 20) throw Error('Ответ превышает 1 MiB')
     chunks.push(chunk)
@@ -147,7 +178,7 @@ export async function cloud(a, j, key, signal, partial) {
         ].join('\n'),
       )
       .join('\n\n')
-  if (!text || typeof text !== 'string') throw Error('Нет текстового ответа')
+  if (typeof text !== 'string' || !text.trim()) throw Error('Нет текстового ответа')
   return {
     text,
     input: u.prompt_tokens ?? u.input_tokens,

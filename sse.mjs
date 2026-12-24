@@ -8,7 +8,7 @@ export function wantsStream(type) {
   return Object.hasOwn(protocols, type)
 }
 
-export async function readEvents(body, type, partial) {
+export async function readEvents(body, type, partial, progress = () => {}) {
   const protocol = protocols[type]
   const decoder = new TextDecoder('utf-8', { fatal: true })
   let buffer = '', text = '', size = 0, cut = false, input, output
@@ -53,6 +53,7 @@ export async function readEvents(body, type, partial) {
         done = cut || event.type === 'response.completed'
       }
       if (typeof delta === 'string' && delta) {
+        progress()
         text += delta
         if (Date.now() >= preview && text.length <= 32000) {
           partial(text)
