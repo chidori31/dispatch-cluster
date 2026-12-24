@@ -14,5 +14,6 @@ jobs:
         with:
           node-version: '24'
       - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node --check server.mjs && node --check bench50.mjs && node --check bench-summary.mjs
       - run: npm run test:offline
       - run: node bench-mixed.mjs

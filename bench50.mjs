@@ -2,7 +2,7 @@ import { appendFileSync } from 'node:fs'
 import { draftQuote } from './quote-draft.mjs'
 import { execFileSync } from 'node:child_process'
 import os from 'node:os'
-import { createInterface } from 'node:readline'
+import { readAttempt } from './bench-stream.mjs'
 import { routeQuote } from './quote-route.mjs'
 const [mode, file, baseModel = 'qwen2.5-coder:7b'] = process.argv.slice(2)
 const catalog = { A: 125, B: 317 }
@@ -96,17 +96,7 @@ async function run(id) {
         }),
         signal: AbortSignal.timeout(120000),
       })
-      let answer = ''
-      for await (const line of createInterface({
-        input: (await import('node:stream')).Readable.fromWeb(res.body),
-      })) {
-        const p = JSON.parse(line)
-        if (p.error) throw Error(p.error)
-        if (p.message.content) attempt.ttft ??= performance.now() - t
-        answer += p.message.content
-        if (p.done) attempt.tps = (p.eval_count * 1e9) / p.eval_duration
-      }
-      attempt.answer = answer.trim()
+      await readAttempt(res, attempt, t)
       attempt.ms = performance.now() - t
       return attempt
     }

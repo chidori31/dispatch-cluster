@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { audit } from './bench-audit.mjs'
 
 const rows = readFileSync(process.argv[2], 'utf8')
   .trim()
@@ -18,12 +19,12 @@ const modes = process.argv[3]
   : ['single', 'parallel', 'agent', 'router']
 for (const mode of modes) {
   const sample = rows.filter((row) => row.mode === mode)
-  if (sample.length !== 50 || new Set(sample.map((row) => row.id)).size !== 50)
-    throw Error('Expected 50 distinct cases for ' + mode)
+  const metrics = audit(sample)
   const calls = sample.filter((row) => row.calls)
   const tools = sample.filter((row) => 'tool' in row)
   const attempts = calls.flatMap((row) => row.attempts ?? [row])
   summary[mode] = {
+    ...metrics,
     attemptsByModel: Object.fromEntries(
       [...new Set(attempts.map((a) => a.model))].map((model) => [
         model,

@@ -3,6 +3,62 @@ import { once } from 'node:events'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { cloud, urls, search } from '../providers.mjs'
+import { audit } from '../bench-audit.mjs'
+import { readAttempt } from '../bench-stream.mjs'
+
+test('benchmark stream measures tokens only on completion and rejects truncated text', async () => {
+  const text = '{"message":{"content":"D"}}\n'
+  const sample = {}
+  await readAttempt(new Response(text + '{"done":true,"prompt_eval_count":17,"eval_count":2,"eval_duration":100000000}'), sample, performance.now())
+  assert.equal(sample.answer, 'D')
+  assert.equal(sample.inputTokens, 17)
+  assert.equal(sample.outputTokens, 2)
+  assert.equal(sample.tps, 20)
+  assert.ok(sample.ttft >= 0)
+  for (const response of [new Response(text), new Response('private'),
+    new Response('{"error":"private"}'), new Response(null, {status:204}),
+    new Response('private', {status:429})]) {
+    const attempt = {}
+    await assert.rejects(readAttempt(response, attempt, performance.now()),
+      /^(Error: )(HTTP 429|Incomplete benchmark stream|Invalid benchmark frame|Benchmark provider error)$/)
+    assert.equal(attempt.answer, undefined)
+  }
+})
+
+function fixture() {
+  return Array.from({length:50}, (_,i) => {
+    const id = i + 1
+    const sku = id % 5 === 0 ? 'X' : id % 2 ? 'A' : 'B'
+    const quantity = id % 7 ? id : 0
+    const expected = sku === 'X' || !quantity ? 'C' : 'D'
+    return {id, mode:'single', prompt:'SKU '+sku+', quantity '+quantity, expected,
+      answer:expected, correct:true, success:true, calls:1, ms:id*2, ttft:id, end:id*3,
+      attempts:[{answer:expected, inputTokens:5, outputTokens:1}]}
+  })
+}
+
+test('benchmark audit counts retry tokens and keeps missing measurements unknown', () => {
+  const rows = fixture()
+  rows[0].attempts.unshift({answer:'C', inputTokens:5, outputTokens:1})
+  rows[0].calls++
+  const report = audit(rows.reverse())
+  assert.deepEqual(report.fixed, [1])
+  assert.deepEqual(report.tokens, {input:255,output:51})
+  assert.equal(report.p95TaskWithInferenceMs,96)
+  assert.equal(report.p95FirstTextMs,48)
+  delete rows[0].attempts[0].inputTokens
+  assert.equal(audit(rows).tokens, null)
+})
+
+test('benchmark rejects changed inputs, inconsistent outcomes, missing or duplicate cases', () => {
+  for (const patch of [{id:2}, {id:51}, {prompt:'SKU A, quantity 3'}, {correct:false},
+    {calls:2}, {expected:'C'}, {mode:'agent'}, {attempts:[{answer:'C'}]}]) {
+    const rows = fixture()
+    Object.assign(rows[0], patch)
+    assert.throws(() => audit(rows))
+  }
+  assert.throws(() => audit(fixture().slice(1)))
+})
 
 test('idle deadline covers headers and interrupted bodies, ignoring SSE heartbeats', { timeout: 8000 }, async t => {
   let mode = 'headers'
