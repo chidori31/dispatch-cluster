@@ -68,3 +68,29 @@ test('Database MCP uses bound lookup values and returns only approved datasets a
   assert.equal(results[3][0], true)
   assert.ok(!audit.includes('SKU42') && !audit.includes('Approved item'))
 })
+
+test('Database MCP flags incomplete values and row sets at the exact limits', t => {
+  const file = join(directory(t), 'limits.db')
+  const db = new DatabaseSync(file)
+  db.exec('CREATE TABLE items (id TEXT, label TEXT)')
+  const add = db.prepare('INSERT INTO items VALUES (?, ?)')
+  const full = '📦'.repeat(512)
+  add.run('exact', full)
+  add.run('long', full + 'hidden')
+  for (let i = 0; i < 21; i++) {
+    add.run('many', null)
+    if (i < 20) add.run('twenty', 'ok')
+  }
+  db.close()
+  const { results, audit } = exchange('database-mcp.mjs', {
+    DATABASE_MCP_FILE: file,
+    DATABASE_MCP_DATASETS: JSON.stringify({ data: { table: 'items', key: 'id', columns: ['label'] } }),
+  }, ['exact', 'long', 'twenty', 'many'].map(value => ({
+    name: 'dataset_lookup', arguments: { dataset: 'data', value },
+  })))
+  assert.deepEqual(results.map(([, r]) => r.truncated), [false, true, false, true])
+  assert.deepEqual(results.map(([, r]) => r.rows.length), [1, 1, 20, 20])
+  assert.equal(results[1][1].rows[0].label, full)
+  assert.equal(results[3][1].rows[0].label, null)
+  assert.ok(!audit.includes('📦'))
+})

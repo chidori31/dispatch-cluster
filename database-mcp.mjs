@@ -30,7 +30,7 @@ function configuredQueries(db, config) {
         !columns.every(name => typeof name === 'string' && identifier.test(name))) throw Error()
     const actualColumns = new Set(listColumns.all(table).map(column => column.name))
     if (![key, ...columns].every(name => actualColumns.has(name))) throw Error()
-    const projection = columns.map(name => `substr(CAST(${quote(name)} AS TEXT), 1, 512) AS ${quote(name)}`).join(', ')
+    const projection = columns.map(name => `substr(CAST(${quote(name)} AS TEXT), 1, 513) AS ${quote(name)}`).join(', ')
     queries.set(dataset, db.prepare(`SELECT ${projection} FROM main.${quote(table)} WHERE ${quote(key)} = ? LIMIT 21`))
   }
   return queries
@@ -39,8 +39,20 @@ function configuredQueries(db, config) {
 function lookup(input, queries) {
   if (!input || Object.keys(input).length !== 2 || typeof input.value !== 'string' ||
       input.value.length < 1 || input.value.length > 256 || !queries.has(input.dataset)) throw Error()
-  const rows = queries.get(input.dataset).all(input.value)
-  return { rows: rows.slice(0, 20), truncated: rows.length > 20 }
+  const found = queries.get(input.dataset).all(input.value)
+  const rows = found.slice(0, 20)
+  let truncated = found.length > rows.length
+  for (const row of rows) {
+    for (const [key, value] of Object.entries(row)) {
+      if (value === null) continue
+      const points = Array.from(value)
+      if (points.length > 512) {
+        row[key] = points.slice(0, 512).join('')
+        truncated = true
+      }
+    }
+  }
+  return { rows, truncated }
 }
 
 let db, queries
