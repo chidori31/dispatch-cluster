@@ -17,3 +17,5 @@ jobs:
       - run: node --check server.mjs && node --check bench50.mjs && node --check bench-summary.mjs
       - run: npm run test:offline
       - run: node bench-mixed.mjs
+      - name: Verify the isolated Linux test image
+        run: docker compose --env-file .env.example -f compose.checks.yaml run --build --rm --no-deps checks

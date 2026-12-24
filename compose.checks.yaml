@@ -1,0 +1,14 @@
+services:
+  checks:
+    build:
+      context: .
+      dockerfile: Dockerfile.checks
+    network_mode: none
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 256
+    mem_limit: 1g
+    restart: "no"

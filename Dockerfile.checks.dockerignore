@@ -1,0 +1,10 @@
+**
+!package.json
+!package-lock.json
+!/*.mjs
+!web/
+web/*
+!web/ui.js
+!test/
+test/*
+!test/*.test.mjs
