@@ -165,7 +165,7 @@ function drawQueue() {
   const query=$('queue-query').value.trim().toLowerCase()
   const matching=s.jobs.filter(j=>
     (!filter||j.state===filter)&&(!node||j.on===node)&&
-    [j.name,j.model,j.task,j.id,stageName(j)].some(x=>String(x??'').toLowerCase().includes(query)))
+    [j.name,j.model,j.executedModel,j.task,j.id,stageName(j)].some(x=>String(x??'').toLowerCase().includes(query)))
   const counts=state=>s.jobs.filter(j=>j.state===state).length
   const summary='Показано '+matching.length+' из '+s.jobs.length+' · В очереди '+counts('queued')+' · В работе '+counts('running')+' · Ошибок '+counts('error')
   if($('queue-stats').textContent!==summary)$('queue-stats').textContent=summary
@@ -175,7 +175,7 @@ function drawQueue() {
     const status=j.state==='queued'&&j.on?'Последний узел: '+j.on:j.on||'Без назначения'
     return '<article><div><time>'+when(j.at)+' · '+esc(j.id.slice(0,8))+'</time>'+
       '<h2>'+esc(j.task.slice(0,135))+(j.task.length>135?'…':'')+'</h2>'+
-      '<small>'+stageName(j)+' · '+esc(j.name)+' · '+esc(j.model)+' · '+esc(status)+' · Повторов: '+(j.retries||0)+'</small>'+
+      '<small>'+stageName(j)+' · '+esc(j.name)+' · '+modelRoute(j)+' · '+esc(status)+' · Повторов: '+(j.retries||0)+'</small>'+
       history+(j.note?'<p>'+esc(j.note)+'</p>':'')+'</div><div><b class="'+
       (['error','limit'].includes(j.state)?'bad':'green')+'">'+esc(states[j.state])+'</b>'+
       button('show',j.id,'Открыть')+
@@ -402,7 +402,7 @@ function draw() {
           ' · ' +
           esc(j.role) +
           ' · ' +
-          esc(j.model) +
+          modelRoute(j) +
           '</small><pre>' +
           esc(j.task.slice(0, 650)) +
           (j.task.length > 650 ? '…' : '') +
@@ -740,6 +740,13 @@ document.addEventListener('click', async (e) => {
   else await act({ op: op === 'confirm' ? 'approve' : op, id })
   if (dialog.open) dialog.close()
 })
+function modelRoute(job) {
+  const primary = esc(job.model)
+  return job.executedModel && job.executedModel !== job.model
+    ? primary + ' → резерв ' + esc(job.executedModel)
+    : primary
+}
+
 function groqBackup(job) {
   if (job?.kind !== 'Groq' || job.confidential) return
   if (job.model === 'openai/gpt-oss-20b') return 'openai/gpt-oss-120b'
