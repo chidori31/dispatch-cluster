@@ -7,7 +7,50 @@ import { join } from 'node:path'
 import { reserveRetry, restoreInterrupted, transitionJob } from '../job-recovery.mjs'
 import { EventEmitter } from 'node:events'
 import { observeResponse, probe } from '../controller-probes.mjs'
-import { dailyLimit, reserveHttp } from '../http-budget.mjs'
+import { budgetView, costPolicy, dailyLimit, reserveHttp } from '../http-budget.mjs'
+
+test('model reservations survive restart and never exceed either daily limit', async () => {
+  const policy = costPolicy('100', '{"Compatible":{"small":25,"large":75}}')
+  const day = new Date('2027-02-01T23:59:59Z'), next = new Date('2027-02-02T00:00:00Z')
+  const agent = {type:'Compatible', model:'small'}
+  const state = {}
+  const book = () => reserveHttp(state, 10, day, policy, agent)
+  const results = await Promise.all(Array.from({length:12}, () => Promise.resolve().then(book)))
+  assert.equal(results.filter(r => r === 'reserved').length, 4)
+  assert.equal(results.filter(r => r === 'budget').length, 8)
+  const restored = JSON.parse(JSON.stringify(state))
+  assert.equal(reserveHttp(restored,10,day,policy,agent),'budget')
+  assert.deepEqual(budgetView(restored,10,policy,day), {day:'2027-02-01',attempts:4,limit:10,
+    dailyMicroUSD:100,reservedMicroUSD:100})
+  assert.equal(budgetView(restored,10,policy,next).reservedMicroUSD,0)
+  assert.equal(reserveHttp(restored,1,next,policy,{...agent,model:'large'}),'reserved')
+  assert.equal(reserveHttp(restored,1,next,policy,agent),'limit')
+  assert.equal(restored.httpUsage.reservedMicroUSD,75)
+  assert.equal(budgetView(restored,10,policy,day).blocked,true)
+})
+
+test('unknown rates, corrupted spend and same-day policy changes do not reset allowance', () => {
+  const date = new Date('2027-02-01'), policy = costPolicy('10','{"X":{"m":5}}')
+  const state = {}, agent = {type:'X',model:'m'}
+  for (const other of [{type:'X',model:'other'},{type:'Y',model:'m'}])
+    assert.equal(reserveHttp(state,10,date,policy,other),'unpriced')
+  assert.deepEqual(state,{})
+  assert.equal(reserveHttp(state,10,date,costPolicy('0','{"X":{"m":1}}'),agent),'budget')
+  assert.equal(reserveHttp(state,10,date,policy,agent),'reserved')
+  assert.equal(reserveHttp(state,10,date),'reserved')
+  assert.equal(reserveHttp(state,10,date,policy,agent),'untracked')
+  assert.equal(budgetView(state,Infinity,policy,date).reservedMicroUSD,null)
+  for (const bad of [null, -1, 0, '5', 1.1, 2**53]) {
+    state.httpUsage.reservedMicroUSD=bad
+    assert.equal(reserveHttp(state,10,date,policy,agent),'invalid')
+  }
+  assert.equal(costPolicy(),undefined)
+  assert.equal(reserveHttp({},1,date,costPolicy('10','{"Exa":{"(none)":10}}'),{type:'Exa'}),'reserved')
+  for (const limit of ['-2','1.1','9007199254740992',undefined])
+    assert.throws(()=>costPolicy(limit,'{}'), /DAILY_MICROUSD/)
+  for (const config of ['invalid','null','[]','{"X":[]}', '{"X":{"m":0}}','{"X":{"m":2.5}}'])
+    assert.throws(()=>costPolicy('5',config), /RESERVES_JSON/)
+})
 
 test('HTTP reservations survive SQLite restart, UTC rollover and clock regression', () => {
   const dir = mkdtempSync(join(tmpdir(), 'dispatch-budget-'))

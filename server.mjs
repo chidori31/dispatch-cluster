@@ -1,7 +1,7 @@
 import { reserveRetry, restoreInterrupted, transitionJob } from './job-recovery.mjs'
 import { selectQueuedJob } from './queue-selection.mjs'
 import { observeResponse, probe } from './controller-probes.mjs'
-import { dailyLimit, reserveHttp } from './http-budget.mjs'
+import { budgetView, costPolicy, dailyLimit, requestReserve, reserveHttp } from './http-budget.mjs'
 import { draftQuote } from './quote-draft.mjs'
 import { parseQuote, quotePrompt, quoteSchema, quoteSystem } from './quote-request.mjs'
 import http from 'node:http'
@@ -423,13 +423,17 @@ function remote(name, b) {
   }
 }
 const httpLimit = dailyLimit(process.env.DISPATCH_HTTP_DAILY_LIMIT)
+const httpCost = costPolicy(process.env.DISPATCH_HTTP_DAILY_MICROUSD, process.env.DISPATCH_HTTP_RESERVES_JSON)
 
 async function runExternal(j) {
   // Reserve synchronously. The running-state save below commits before fetch.
   if (agent(j.aid).type !== 'Codex') {
-    const result = reserveHttp(S, httpLimit)
+    const result = reserveHttp(S, httpLimit, new Date(), httpCost, agent(j.aid))
     if (result !== 'reserved') {
       if (result === 'limit') state(j, 'limit', 'Дневной лимит HTTP-запросов исчерпан')
+      else if (result === 'budget') state(j, 'limit', 'Недостаточно дневного бюджета HTTP')
+      else if (result === 'unpriced') state(j, 'limit', 'Для модели не задан резерв на HTTP-запрос')
+      else if (result === 'untracked') state(j, 'limit', 'Расход за предыдущие запросы неизвестен. Дождитесь новых суток UTC.')
       else state(j, 'error', result === 'clock' ? 'Проверьте системную дату UTC' :
         'Повреждён счётчик HTTP-запросов')
       save(j.note)
@@ -725,6 +729,7 @@ function bridge(b) {
 }
 function snapshot() {
   return {
+    httpBudget: budgetView(S, httpLimit, httpCost),
     cli: process.execPath,
     mcp: join(root, 'mcp.mjs'),
     types,
@@ -740,7 +745,7 @@ function snapshot() {
     write,
     paired: !!S.workerHash,
     log: S.log.slice(0, 24),
-    agents: S.agents.map((a) => ({ ...a, keySet: keys.has(a.id) })),
+    agents: S.agents.map((a) => ({ ...a, keySet: keys.has(a.id), reserveMicroUSD: requestReserve(httpCost,a) })),
     nodes: Object.entries(S.nodes).map(([name, n]) => ({
       name,
       ...n,

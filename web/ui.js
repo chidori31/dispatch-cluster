@@ -166,7 +166,31 @@ function drawQueue() {
       (['queued','running','approval'].includes(j.state)?button('cancel',j.id,'Отменить'):'')+'</div></article>'
   }).join('') || '<p class="queue-empty">'+(s.jobs.length?'Задач с такими параметрами нет.':'Задач пока нет. Создайте поручение в чате.')+'</p>')
 }
+const usd = n => (n / 1e6).toLocaleString('ru', {maximumFractionDigits:6}) + ' USD'
+function checkAllowance(job) {
+  const b = s.httpBudget
+  if (!b || job.kind === 'Codex') return {}
+  if (b.blocked) return {error:'Проверьте системную дату и счётчик HTTP.'}
+  if (b.limit != null && b.attempts >= b.limit) return {error:'Дневной лимит запросов исчерпан.'}
+  if (b.dailyMicroUSD == null) return {}
+  const price = agent(job.aid)?.reserveMicroUSD
+  if (price == null) return {error:'Для модели не задан резерв на запрос.'}
+  if (b.reservedMicroUSD == null) return {error:'Расход за предыдущие запросы неизвестен.'}
+  const balance = b.dailyMicroUSD - b.reservedMicroUSD
+  if (price > balance) return {error:'Недостаточно дневного бюджета HTTP.'}
+  return {notice:'Резерв на этот вызов ' + usd(price) + '. После него останется ' + usd(balance-price) + '.'}
+}
 function draw() {
+  const budget = s.httpBudget, panel = $('http-budget')
+  panel.hidden = !budget
+  if (budget) {
+    const count = budget.limit == null ? budget.attempts : budget.attempts + ' из ' + budget.limit
+    const cost = budget.dailyMicroUSD == null ? '' : budget.reservedMicroUSD == null
+      ? ' · Расход неизвестен, запросы приостановлены'
+      : ' · Резерв ' + usd(budget.reservedMicroUSD) + ' из ' + usd(budget.dailyMicroUSD)
+    panel.textContent = budget.blocked ? 'HTTP приостановлен. Проверьте дату и счётчик.'
+      : 'HTTP за ' + budget.day + ' UTC · Запросы ' + count + cost
+  }
   drawQueue()
   const human = s.lead === 'owner',
     aa = [...s.agents].sort((a, b) => b.priority - a.priority),
@@ -276,6 +300,9 @@ function draw() {
             : a.keySet
               ? '· ключ задан'
               : '· без ключа') +
+          (a.reserveMicroUSD === undefined ? '' : a.reserveMicroUSD === null
+            ? ' · Нет резерва, запросы приостановлены'
+            : ' · Резерв на запрос ' + usd(a.reserveMicroUSD)) +
           '</small><p class="' +
           (a.blocked ? 'bad' : 'green') +
           '">' +
@@ -660,6 +687,7 @@ document.addEventListener('click', async (e) => {
     return
   }
   if (op === 'approve' || op === 'show') {
+    const allowance = checkAllowance(j)
     modal(
       '<h2>' +
         esc(j.name) +
@@ -680,7 +708,9 @@ document.addEventListener('click', async (e) => {
                 (s.write ? ' с правом записи.' : ' для чтения.')
               : 'Провайдер может тарифицировать запрос.') +
             '</p>' +
-            button('confirm', id, 'Разрешить один вызов', 'lime')
+              (allowance.error ? '<p class="bad">' + esc(allowance.error) + '</p>'
+                : (allowance.notice ? '<p>' + esc(allowance.notice) + '</p>' : '') +
+                  button('confirm', id, 'Разрешить один вызов', 'lime'))
           : ''),
     )
     return
