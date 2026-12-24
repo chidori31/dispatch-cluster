@@ -36,7 +36,24 @@ function rubles(kopecks) {
   return Number(kopecks) / 100
 }
 
+export async function reportFromRequest(text, { catalog, suppliers }) {
+  if (typeof text !== 'string' || text.length > 4000 || !catalog ||
+      typeof catalog !== 'object' || Array.isArray(catalog)) throw Error('Invalid request or catalog')
+  const items = text.trim().split(/\r?\n/).map((line, i) => {
+    const match = /^([A-Za-z0-9_-]{1,64})\s+[×*x]\s+([1-9]\d{0,6})$/u.exec(line.trim())
+    if (!match || Number(match[2]) > 1000000) throw Error('Clarify request line ' + (i + 1))
+    return { sku: match[1], quantity: Number(match[2]) }
+  })
+  const draft = draftQuote(catalog, items)
+  if (draft.status !== 'draft') throw Error('Unknown catalog lines ' + draft.missing.join(', '))
+  return workbook({ items, suppliers }, draft)
+}
+
 export async function supplierReport(input) {
+  return workbook(input)
+}
+
+async function workbook(input, draft) {
   const offers = compareOffers(input)
   const book = new ExcelJS.Workbook()
   function sheet(title, columns, money) {
@@ -61,12 +78,21 @@ export async function supplierReport(input) {
       details.addRow([offer.name, sku, quantity, rubles(price), rubles(price === null ? null : price * BigInt(quantity))])
     }
   }
+  if (draft) {
+    const page = sheet('Черновик КП', ['Артикул', 'Количество', 'Сумма'], [3])
+    for (const line of draft.lines)
+      page.addRow([line.sku, line.quantity, rubles(BigInt(line.subtotalKopecks))])
+    page.addRow(['Итого', null, rubles(BigInt(draft.totalKopecks))])
+  }
   return book.xlsx.writeBuffer()
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const [, , source, target] = process.argv
-  if (!source || !target?.endsWith('.xlsx')) throw Error('Usage: node supplier-report.mjs input.json report.xlsx')
-  const buffer = await supplierReport(JSON.parse(readFileSync(source, 'utf8')))
+  const [, , source, target, request] = process.argv
+  if (!source || !target?.endsWith('.xlsx') || process.argv.length > 5)
+    throw Error('Usage: node supplier-report.mjs input.json report.xlsx [request.txt]')
+  const config = JSON.parse(readFileSync(source, 'utf8'))
+  const buffer = request === undefined ? await supplierReport(config)
+    : await reportFromRequest(readFileSync(request, 'utf8'), config)
   writeFileSync(target, buffer, { flag: 'wx' })
 }

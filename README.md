@@ -211,3 +211,11 @@ Approved OpenAI, Compatible, DeepSeek, Anthropic, CustomMessages, Responses and 
 Check the confidential option or send confidential=true on the owner submit action. Choose a single Ollama agent configured for AUTO or TITAN. If TITAN is unavailable the job waits. NOMAD cannot claim it. Team, lead, external providers and Codex are denied. A follow-up inherits the restriction even if the caller passes false. The MCP bridge cannot submit marked jobs or read owner jobs.
 
 This is an explicit routing control. Unmarked text is not classified automatically. Owner state and the local database still contain task text. Use trusted local models on a trusted Ollama installation. Run npm test with RUN_OLLAMA_FAILOVER=1 to exercise TITAN.
+
+### Заявка и сравнение предложений без запуска кластера
+
+`node supplier-report.mjs supplier-example.json report.xlsx supplier-request.txt`
+
+У оператора в JSON находятся цены продажи catalog и предложения suppliers в целых копейках. В отдельном TXT укажите по одной строке вида PART42 × 2 на каждый артикул. При наличии TXT список items из JSON игнорируется. Допускаются до 40 разных позиций по 1–1 000 000 единиц. Неизвестный артикул, повтор или дополнительный текст требуют уточнения. Файл создаётся без перезаписи. Черновик КП отражает цены продажи, сравнение учитывает доставку и исключает неполные предложения. Отправки нет.
+
+Database MCP возвращает до 20 строк и 512 символов на поле. При превышении любого лимита truncated=true. Не используйте такие результаты как полный набор для расчёта.
