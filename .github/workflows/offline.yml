@@ -15,3 +15,4 @@ jobs:
           node-version: '24'
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm run test:offline
+      - run: node bench-mixed.mjs

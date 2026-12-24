@@ -32,6 +32,26 @@ export async function quoteFromRequest(catalog, request, fetcher = fetch, timeou
   return parseQuote(catalog, request, envelope.response)
 }
 
+// Require a one-to-one match, including lines the extractor may have omitted.
+// Unsupported prose needs review. Price annotations never set quantities.
+function matchesOrder(request, items) {
+  if (typeof request !== 'string' || request.length > 4000 || !items.length) return false
+  const clauses = request.trim().replace(/\.\s*(?:Цена(?: из письма)?|Price)\s*:?\s*\d+(?:[.,]\d{1,2})?\.?$/iu, '')
+    .replace(/\.$/, '').split(/\r?\n|;|,(?!\s*(?:quantity|количество)(?:\s|:))/iu)
+  if (clauses.length !== items.length) return false
+  const expected = new Map()
+  for (const raw of clauses) {
+    const line = raw.trim()
+    const direct = /^(?:SKU\s+)?([\p{L}\p{N}_-]{1,64})(?:\s*[×*]\s*|\s+[xх]\s+|,?\s+(?:quantity|количество)\s*:?\s*)([1-9]\d*)(?:\s+(?:шт|units?))?$/iu.exec(line)
+    const reverse = /^([1-9]\d*)\s+(?:единиц[аы]?|шт|units?)\s+SKU\s+([\p{L}\p{N}_-]{1,64})$/iu.exec(line)
+    if (!direct && !reverse) return false
+    const sku = direct ? direct[1] : reverse[2]
+    if (expected.has(sku)) return false
+    expected.set(sku, Number(direct ? direct[2] : reverse[1]))
+  }
+  return items.every(({sku, quantity}) => expected.get(sku) === quantity && expected.delete(sku))
+}
+
 export function parseQuote(catalog, request, output) {
   let extraction
   try { extraction = JSON.parse(output) } catch {
@@ -42,9 +62,7 @@ export function parseQuote(catalog, request, output) {
         !item || Object.keys(item).length !== 2 || typeof item.sku !== 'string' ||
         !Number.isSafeInteger(item.quantity) || item.quantity < 1))
     return { status: 'clarification', missing: ['extraction'] }
-  const sourceTokens = new Set(request.match(/[\p{L}\p{N}_-]+/gu) ?? [])
-  if (extraction.items.some(item => !sourceTokens.has(item.sku) ||
-      !sourceTokens.has(String(item.quantity))))
+  if (!matchesOrder(request, extraction.items))
     return { status: 'clarification', missing: ['source_evidence'] }
   return draftQuote(catalog, extraction.items)
 }

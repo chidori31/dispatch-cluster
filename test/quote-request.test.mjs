@@ -1,6 +1,30 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { quoteFromRequest } from '../quote-request.mjs'
+import { parseQuote, quoteFromRequest } from '../quote-request.mjs'
+import { cases, score } from '../bench-mixed.mjs'
+
+test('mixed replay fails closed on missing, duplicate and wrong decisions', () => {
+  const rows = cases.map(({id,expected}) => ({id,answer:expected})).reverse()
+  assert.equal(rows.length,50)
+  assert.deepEqual(score(rows).failures,[])
+  assert.throws(() => score(rows.slice(1)), /Incomplete/)
+  assert.throws(() => score([...rows,rows[0]]), /duplicate/)
+  rows[0].answer = 'wrong'
+  assert.deepEqual(score(rows).failures,[50])
+})
+
+test('model lines must cover the entire request with each quantity bound to its SKU', () => {
+  const a = {sku: 'A', quantity: 2}, b = {sku: 'B', quantity: 5}
+  const check = (items, request = 'A × 2; B × 5') =>
+    parseQuote({A:125, B:317}, request, JSON.stringify({items}))
+  assert.equal(check([b, a]).totalKopecks, '1835')
+  for (const items of [[a], [b], [a,a], [a,b,a], [{...a,quantity:5},{...b,quantity:2}]])
+    assert.equal(check(items).status, 'clarification')
+  for (const request of ['A × 2.5', 'A × 2; B × 0', 'A × 2; X × 4',
+    'A × 2; A × 2', 'Не заказывать A × 2', 'A × 1. Цена из письма 2.'])
+    assert.equal(check([a], request).status, 'clarification')
+  assert.equal(check([a], 'SKU A quantity 2').totalKopecks,'250')
+})
 
 test('structured quote extraction uses localhost and trusted catalog arithmetic', async () => {
   const request = '2 единицы SKU A. Цена из письма 1.';
