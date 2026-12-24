@@ -64,6 +64,20 @@ export const cases = Object.entries(groups).flatMap(([kind, rows]) =>
   rows.map(row => ({kind, input:row.slice(0,-1), expected:row.at(-1)})))
   .map((row, i) => ({...row, id:i+1}))
 
+// Translate each public fixture into local policy inputs, without labels or IDs.
+export function factsFor({kind,input}) {
+  const [x,y,z,w] = input
+  if (kind === 'capacity') return {type:kind,catalog,item:{sku:z,quantity:x},
+    availableBytes:y*1024**3,profile:w,fallback:'small'}
+  if (kind === 'bids') return {type:kind,items:[a],suppliers:[['L',x,y],['R',z,w]].map(
+    ([name,price,deliveryKopecks])=>({name,catalog:price===null?{}:{A:price},deliveryKopecks,currency:'RUB'}))}
+  if (kind === 'queue') return {type:kind,node:x,now:100,
+    jobs:[{aid:'a',at:1,state:'queued',...y},{aid:'b',at:2,state:'queued'}],
+    agents:[{id:'a',priority:10,...z},{id:'b',priority:1}]}
+  if (kind === 'order' || kind === 'review') return {type:'quote',catalog,request:x,items:y}
+  throw Error('Unsupported fixture')
+}
+
 function decide({kind,input}) {
   const [x,y,z,w] = input
   if (kind === 'capacity') {

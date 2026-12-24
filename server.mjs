@@ -1,3 +1,4 @@
+import { localDecision, verifyDecision } from './hybrid.mjs'
 import { reserveRetry, restoreInterrupted, transitionJob } from './job-recovery.mjs'
 import { selectQueuedJob } from './queue-selection.mjs'
 import { observeResponse, probe } from './controller-probes.mjs'
@@ -288,6 +289,11 @@ function finish(j, r) {
           state(x, 'limit', 'Провайдер приостановлен')
     }
   } else {
+    if (j.stage === 'hybrid') {
+      const {answer, route, reason} = verifyDecision(j.facts, r.text, r.cut)
+      j.verification = {route, reason, proposal:safe(r.text, 256).trim(), providerCut:!!r.cut}
+      r = {...r, text:answer, cut:false}
+    }
     if (j.stage === 'quote') {
       const draft = parseQuote(j.catalog, j.task, r.cut ? '' : r.text)
       if (draft.status === 'draft') j.quoteVersion = randomUUID()
@@ -460,7 +466,7 @@ async function runExternal(j) {
           )
         : await cloud(a, j, keys.get(a.id), signal,
             process.env.DISPATCH_SSE === '0' ? undefined : (text) => {
-              if (j.state === 'running') streams[j.id] = safe(text)
+              if (j.state === 'running' && j.stage !== 'hybrid') streams[j.id] = safe(text)
             })
     if (j.state === 'running') finish(j, r)
   } catch (e) {
@@ -605,6 +611,19 @@ function act(b) {
       reroute()
       save('Ключ NOMAD заменён')
       return { key: k }
+    }
+    case 'hybrid': {
+      const target = agent(b.target)
+      if (b.confidential !== false || b.parent || target?.type !== 'Groq')
+        fail('Требуется открытая задача без истории и агент Groq')
+      const task = str(b.task, 22000)
+      if (!task || task !== b.task || safe(task) !== task) fail('Проверьте открытый запрос')
+      const facts = JSON.stringify(b.facts)
+      if (!facts || facts.length > 16000 || safe(facts) !== facts) fail('Проверьте данные')
+      localDecision(b.facts)
+      const item = queue(target, task, 'Владелец', randomUUID(), 'hybrid', {facts:b.facts})
+      save('Запрошена проверка решения')
+      return {ids:[item.id]}
     }
     case 'quote': {
       const target = agent(b.target)
