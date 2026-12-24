@@ -494,3 +494,7 @@ main[data-view=queue] > :not(#queue-panel) {display:none}
  #feed {max-height:58vh;flex:auto}
  #chat-panel .heading {flex-wrap:wrap}
 }
+.stage-history {list-style:none;padding:0;overflow-wrap:anywhere}
+.stage-history li {border-left:2px solid #536474;padding:8px 12px}
+.stage-history li[aria-current] {border-color:var(--acid);background:#25313e}
+.stage-history p {margin:4px 0}

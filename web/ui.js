@@ -143,13 +143,29 @@ $('queue-reset').onclick = () => {
   drawQueue()
   $('queue-query').focus()
 }
+const stages = new Map([
+  ['direct','Прямое поручение'], ['plan','Планирование'], ['work','Выполнение'],
+  ['summary','Сводка'], ['quote','Расчёт предложения'],
+])
+const stageName = job => stages.get(job.stage) || 'Поручение'
+
+function stageHistory(job) {
+  const steps = job.group ? s.jobs.filter(other => other.group === job.group).reverse() : [job]
+  return '<h3>Этапы выполнения</h3><ol class="stage-history">' +
+    steps.map(step => '<li' + (step.id === job.id ? ' aria-current="step"' : '') + '>' +
+      '<b>' + stageName(step) + '</b> · ' + esc(step.name) + ' · ' +
+      esc(states[step.state]) + '<br><small>' + esc(step.on || 'Без назначения') +
+      ' · ' + when(step.changed ?? step.at) + '</small>' +
+      (step.note ? '<p class="bad">' + esc(step.note) + '</p>' : '') + '</li>').join('') +
+    '</ol>'
+}
 function drawQueue() {
   if(!s)return
   const filter=$('queue-state').value, node=$('queue-node').value
   const query=$('queue-query').value.trim().toLowerCase()
   const matching=s.jobs.filter(j=>
     (!filter||j.state===filter)&&(!node||j.on===node)&&
-    [j.name,j.model,j.task,j.id].some(x=>String(x??'').toLowerCase().includes(query)))
+    [j.name,j.model,j.task,j.id,stageName(j)].some(x=>String(x??'').toLowerCase().includes(query)))
   const counts=state=>s.jobs.filter(j=>j.state===state).length
   const summary='Показано '+matching.length+' из '+s.jobs.length+' · В очереди '+counts('queued')+' · В работе '+counts('running')+' · Ошибок '+counts('error')
   if($('queue-stats').textContent!==summary)$('queue-stats').textContent=summary
@@ -159,7 +175,7 @@ function drawQueue() {
     const status=j.state==='queued'&&j.on?'Последний узел: '+j.on:j.on||'Без назначения'
     return '<article><div><time>'+when(j.at)+' · '+esc(j.id.slice(0,8))+'</time>'+
       '<h2>'+esc(j.task.slice(0,135))+(j.task.length>135?'…':'')+'</h2>'+
-      '<small>'+esc(j.name)+' · '+esc(j.model)+' · '+esc(status)+' · Повторов: '+(j.retries||0)+'</small>'+
+      '<small>'+stageName(j)+' · '+esc(j.name)+' · '+esc(j.model)+' · '+esc(status)+' · Повторов: '+(j.retries||0)+'</small>'+
       history+(j.note?'<p>'+esc(j.note)+'</p>':'')+'</div><div><b class="'+
       (['error','limit'].includes(j.state)?'bad':'green')+'">'+esc(states[j.state])+'</b>'+
       button('show',j.id,'Открыть')+
@@ -371,7 +387,7 @@ function draw() {
           '<article><div class="row"><time>' +
           when(j.at) +
           ' / ' +
-          j.group.slice(0, 5) +
+          esc(j.group?.slice(0, 5)) + ' · ' + stageName(j) +
           '</time><b>' +
           esc(j.source) +
           ' <span class="green">→</span> ' +
@@ -700,7 +716,8 @@ document.addEventListener('click', async (e) => {
         '</pre><pre>' +
         esc(j.answer) +
         '</pre>' +
-        (op === 'approve'
+          (op === 'show' ? stageHistory(j) : '') +
+          (op === 'approve'
           ? '<p class="bad">Проверьте текст, квоту и разрешения. ' +
             (j.kind === 'Codex'
               ? 'Codex CLI получит доступ к ' +
