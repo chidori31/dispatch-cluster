@@ -5,6 +5,45 @@ import { mkdtempSync, unlinkSync, rmdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { reserveRetry, restoreInterrupted, transitionJob } from '../job-recovery.mjs'
+import { EventEmitter } from 'node:events'
+import { observeResponse, probe } from '../controller-probes.mjs'
+
+test('probes distinguish live from storage ready without model traffic', () => {
+  const db = new DatabaseSync(':memory:')
+  const unavailable = {code:503, status:'not_ready'}
+  try {
+    assert.deepEqual(probe('/health',db), {code:200, status:'ok'})
+    assert.deepEqual(probe('/ready',db), unavailable)
+    db.exec('CREATE TABLE state(id INTEGER PRIMARY KEY,body TEXT NOT NULL)')
+    assert.deepEqual(probe('/ready',db), unavailable)
+    const write = db.prepare('INSERT OR REPLACE INTO state(id,body) VALUES(1,?)')
+    for (const bad of ['broken', '{}', '{"agents":[],"jobs":false}']) {
+      write.run(bad)
+      assert.deepEqual(probe('/ready',db), unavailable)
+    }
+    write.run('{"agents":[],"jobs":[]}')
+    assert.deepEqual(probe('/ready',db), {code:200,status:'ready'})
+    assert.equal(probe('/state',db),null)
+  } finally {
+    db.close()
+  }
+  assert.deepEqual(probe('/ready',db), unavailable)
+})
+
+test('request metadata omits unrecognised paths and query strings', () => {
+  const response = new EventEmitter()
+  const headers = {}, logs = []
+  response.setHeader = (key, value) => { headers[key] = value }
+  observeResponse('/state?project=private',response, line => logs.push(line))
+  response.statusCode = 401
+  response.emit('finish')
+  assert.equal(logs.length,1)
+  const entry = JSON.parse(logs[0])
+  assert.equal(entry.requestId,headers['X-Request-ID'])
+  assert.equal(entry.status,401)
+  assert.equal(entry.route,'other')
+  assert.ok(!logs[0].includes('private'))
+})
 
 function transition(job, state, note) {
   transitionJob(job, state, note, 10, {})

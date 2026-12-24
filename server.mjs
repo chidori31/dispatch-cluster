@@ -1,5 +1,6 @@
 import { reserveRetry, restoreInterrupted, transitionJob } from './job-recovery.mjs'
 import { selectQueuedJob } from './queue-selection.mjs'
+import { observeResponse, probe } from './controller-probes.mjs'
 import { draftQuote } from './quote-draft.mjs'
 import { parseQuote, quotePrompt, quoteSchema, quoteSystem } from './quote-request.mjs'
 import http from 'node:http'
@@ -758,6 +759,7 @@ restoreInterrupted(S.jobs, state, now())
 save('Сервер запущен')
 
 const app = http.createServer(async (req, res) => {
+  observeResponse(req.url, res, process.env.DISPATCH_HTTP_LOG === '1' ? console.error : null)
   res.setHeader('Cache-Control', 'no-store')
   res.setHeader(
     'Content-Security-Policy',
@@ -790,6 +792,10 @@ const app = http.createServer(async (req, res) => {
           : k !== admin)
     )
       return res.writeHead(401).end('{}')
+    if (req.method === 'GET') {
+      const result = probe(u, db)
+      if (result) return res.writeHead(result.code).end(JSON.stringify({ status: result.status }))
+    }
     if (u === '/projects' && (!managesProjects || req.headers.host !== '127.0.0.1:' + port))
       return res.writeHead(404).end('{}')
     if (u === '/projects' && req.method === 'GET') return res.end(JSON.stringify(manager.list()))
