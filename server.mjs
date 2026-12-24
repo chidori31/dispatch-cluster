@@ -13,7 +13,7 @@ import { resolve, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { homedir } from 'node:os'
 import { spawn } from 'node:child_process'
-import { types, search, custom, endpoint, cloud, codex } from './providers.mjs'
+import { types, search, custom, endpoint, cloud, codex, groqAlternate, transientFailure } from './providers.mjs'
 import { projectManager } from './project-manager.mjs'
 import { nodeLoop } from './node.mjs'
 const root = fileURLToPath(new URL('.', import.meta.url)),
@@ -431,10 +431,10 @@ function remote(name, b) {
 const httpLimit = dailyLimit(process.env.DISPATCH_HTTP_DAILY_LIMIT)
 const httpCost = costPolicy(process.env.DISPATCH_HTTP_DAILY_MICROUSD, process.env.DISPATCH_HTTP_RESERVES_JSON)
 
-async function runExternal(j) {
+function reserveCall(j, a) {
   // Reserve synchronously. The running-state save below commits before fetch.
-  if (agent(j.aid).type !== 'Codex') {
-    const result = reserveHttp(S, httpLimit, new Date(), httpCost, agent(j.aid))
+  if (a.type !== 'Codex') {
+    const result = reserveHttp(S, httpLimit, new Date(), httpCost, a)
     if (result !== 'reserved') {
       if (result === 'limit') state(j, 'limit', 'Дневной лимит HTTP-запросов исчерпан')
       else if (result === 'budget') state(j, 'limit', 'Недостаточно дневного бюджета HTTP')
@@ -446,14 +446,39 @@ async function runExternal(j) {
       return
     }
   }
-  const a = agent(j.aid),
-    ctrl = new AbortController(),
+  return true
+}
+async function runExternal(j, fallbackModel) {
+  const a = agent(j.aid)
+  if (!reserveCall(j, a)) return
+  const key = keys.get(a.id)
+  if (fallbackModel) j.fallbackModel = fallbackModel
+  const ctrl = new AbortController(),
     signal = AbortSignal.any([ctrl.signal, AbortSignal.timeout(3600000)])
   running.set(j.id, ctrl)
   j.on = a.type === 'Codex' ? 'TITAN' : 'API'
   state(j, 'running')
   j.started = now()
   save(j.name + ' · отправлено')
+  const request = async (profile) => {
+    try {
+      return await cloud(profile, j, key, signal,
+        process.env.DISPATCH_SSE === '0' ? undefined : (text) => {
+          if (j.state === 'running' && j.stage !== 'hybrid' && !fallbackModel) streams[j.id] = safe(text)
+        })
+    } catch (error) {
+      const cause = transientFailure(error)
+      if (!cause || !fallbackModel || signal.aborted || j.state !== 'running' ||
+          j.confidential || !canRun(a) || keys.get(a.id) !== key ||
+          groqAlternate(a) !== fallbackModel) throw error
+      j.primaryFailure = {cause, at:now(), model:a.model}
+      const alternate = {...a, model:fallbackModel}
+      if (!reserveCall(j, alternate)) return
+      j.executedModel = fallbackModel
+      save(j.name + ' · резервная модель ' + fallbackModel)
+      return cloud(alternate, j, key, signal, process.env.DISPATCH_SSE === '0' ? undefined : () => {})
+    }
+  }
   try {
     const r =
       a.type === 'Codex'
@@ -464,10 +489,7 @@ async function runExternal(j) {
             project,
             write,
           )
-        : await cloud(a, j, keys.get(a.id), signal,
-            process.env.DISPATCH_SSE === '0' ? undefined : (text) => {
-              if (j.state === 'running' && j.stage !== 'hybrid') streams[j.id] = safe(text)
-            })
+        : await request(a)
     if (j.state === 'running') finish(j, r)
   } catch (e) {
     if (j.state === 'running') finish(j, { error: e.message })
@@ -674,7 +696,10 @@ function act(b) {
         fail('Исполнитель занят или приостановлен')
       if (!keys.has(t.id) && !custom.includes(t.type) && t.type !== 'Codex')
         fail('Введите новый ключ в профиле')
-      runExternal(j)
+      if (b.fallbackModel !== undefined &&
+          (!b.fallbackModel || b.fallbackModel !== groqAlternate(t) || j.model !== t.model))
+        fail('Недопустимая резервная модель')
+      runExternal(j, b.fallbackModel)
       return {}
     }
     case 'cancel':

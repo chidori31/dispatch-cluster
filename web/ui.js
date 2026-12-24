@@ -704,6 +704,7 @@ document.addEventListener('click', async (e) => {
   }
   if (op === 'approve' || op === 'show') {
     const allowance = checkAllowance(j)
+    const backup = groqBackup(j)
     modal(
       '<h2>' +
         esc(j.name) +
@@ -717,6 +718,8 @@ document.addEventListener('click', async (e) => {
         esc(j.answer) +
         '</pre>' +
           (op === 'show' ? stageHistory(j) : '') +
+          (j.primaryFailure ? '<p>Сбой ' + esc(j.primaryFailure.cause) + ' · ' +
+            (j.executedModel ? 'резервная модель ' + esc(j.executedModel) : 'резерв не запущен') + '</p>' : '') +
           (op === 'approve'
           ? '<p class="bad">Проверьте текст, квоту и разрешения. ' +
             (j.kind === 'Codex'
@@ -727,14 +730,21 @@ document.addEventListener('click', async (e) => {
             '</p>' +
               (allowance.error ? '<p class="bad">' + esc(allowance.error) + '</p>'
                 : (allowance.notice ? '<p>' + esc(allowance.notice) + '</p>' : '') +
-                  button('confirm', id, 'Разрешить один вызов', 'lime'))
+                  button('confirm', id, 'Разрешить один вызов', 'lime') +
+                  (backup ? button('confirm-backup', id, 'До двух вызовов · при сбое ' + backup) : ''))
           : ''),
     )
     return
   }
-  await act({ op: op === 'confirm' ? 'approve' : op, id })
+  if (op === 'confirm-backup') await act({op:'approve', id, fallbackModel:groqBackup(j)})
+  else await act({ op: op === 'confirm' ? 'approve' : op, id })
   if (dialog.open) dialog.close()
 })
+function groqBackup(job) {
+  if (job?.kind !== 'Groq' || job.confidential) return
+  if (job.model === 'openai/gpt-oss-20b') return 'openai/gpt-oss-120b'
+  if (job.model === 'openai/gpt-oss-120b') return 'openai/gpt-oss-20b'
+}
 if (key) refresh()
 else login()
 setInterval(() => {

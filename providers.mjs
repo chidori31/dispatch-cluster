@@ -25,6 +25,19 @@ export const urls = {
 export const search = ['Tavily', 'Exa', 'Firecrawl']
 export const custom = ['Compatible', 'CustomMessages', 'CustomResponses']
 export const types = ['Codex', 'Ollama', ...Object.keys(urls)]
+export function groqAlternate(agent) {
+  if (agent?.type !== 'Groq') return
+  if (agent.model === 'openai/gpt-oss-20b') return 'openai/gpt-oss-120b'
+  if (agent.model === 'openai/gpt-oss-120b') return 'openai/gpt-oss-20b'
+}
+
+export function transientFailure(error) {
+  if (/^HTTP (408|500|502|503|504)$/.test(error?.message)) return error.message
+  if (error?.name === 'TimeoutError') return 'timeout'
+  if (error?.message === 'Поток прерван до завершения') return 'stream'
+  if (['ECONNRESET','ETIMEDOUT','UND_ERR_SOCKET','UND_ERR_CONNECT_TIMEOUT'].includes(error?.cause?.code))
+    return 'network'
+}
 export function endpoint(a) {
   if (custom.includes(a.type)) {
     let u = new URL(a.url)
