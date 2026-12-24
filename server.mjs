@@ -1,6 +1,7 @@
 import { reserveRetry, restoreInterrupted, transitionJob } from './job-recovery.mjs'
 import { selectQueuedJob } from './queue-selection.mjs'
 import { observeResponse, probe } from './controller-probes.mjs'
+import { dailyLimit, reserveHttp } from './http-budget.mjs'
 import { draftQuote } from './quote-draft.mjs'
 import { parseQuote, quotePrompt, quoteSchema, quoteSystem } from './quote-request.mjs'
 import http from 'node:http'
@@ -421,22 +422,19 @@ function remote(name, b) {
       ),
   }
 }
-const dailyLimit = process.env.DISPATCH_HTTP_DAILY_LIMIT
-if (dailyLimit !== undefined &&
-    (!/^\d+$/.test(dailyLimit) || !Number.isSafeInteger(Number(dailyLimit))))
-  throw Error('Invalid DISPATCH_HTTP_DAILY_LIMIT')
+const httpLimit = dailyLimit(process.env.DISPATCH_HTTP_DAILY_LIMIT)
 
 async function runExternal(j) {
   // Reserve synchronously. The running-state save below commits before fetch.
   if (agent(j.aid).type !== 'Codex') {
-    const day = new Date().toISOString().slice(0, 10)
-    if (!S.httpUsage || S.httpUsage.day < day) S.httpUsage = { day, attempts: 0 }
-    if (dailyLimit !== undefined && S.httpUsage.attempts >= Number(dailyLimit)) {
-      state(j, 'limit', 'Дневной лимит HTTP-запросов исчерпан')
+    const result = reserveHttp(S, httpLimit)
+    if (result !== 'reserved') {
+      if (result === 'limit') state(j, 'limit', 'Дневной лимит HTTP-запросов исчерпан')
+      else state(j, 'error', result === 'clock' ? 'Проверьте системную дату UTC' :
+        'Повреждён счётчик HTTP-запросов')
       save(j.note)
       return
     }
-    S.httpUsage.attempts++
   }
   const a = agent(j.aid),
     ctrl = new AbortController(),

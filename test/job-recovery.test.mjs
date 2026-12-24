@@ -7,6 +7,59 @@ import { join } from 'node:path'
 import { reserveRetry, restoreInterrupted, transitionJob } from '../job-recovery.mjs'
 import { EventEmitter } from 'node:events'
 import { observeResponse, probe } from '../controller-probes.mjs'
+import { dailyLimit, reserveHttp } from '../http-budget.mjs'
+
+test('HTTP reservations survive SQLite restart, UTC rollover and clock regression', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dispatch-budget-'))
+  const path = join(dir, 'lab.db')
+  let db = new DatabaseSync(path)
+  try {
+    const snapshot = {agents:[], jobs:[{kind:'OpenAI', state:'running'}]}
+    const before = new Date('2026-12-31T23:59:59Z')
+    const after = new Date('2027-01-01T00:00:00Z')
+    assert.equal(reserveHttp(snapshot, dailyLimit('0'), before), 'limit')
+    assert.equal(reserveHttp(snapshot, dailyLimit('1'), before), 'reserved')
+    db.exec('CREATE TABLE state(id INTEGER PRIMARY KEY,body TEXT NOT NULL)')
+    db.prepare('INSERT INTO state VALUES(1,?)').run(JSON.stringify(snapshot))
+    db.close()
+    db = new DatabaseSync(path)
+    assert.equal(probe('/ready', db).code, 200)
+    const restored = JSON.parse(db.prepare('SELECT body FROM state').get().body)
+    restoreInterrupted(restored.jobs, (j,s,n) => transitionJob(j,s,n,50,{}), 50)
+    assert.equal(restored.jobs[0].state,'error')
+    assert.equal(reserveHttp(restored, 1, before), 'limit')
+    assert.equal(reserveHttp(restored, 1, after), 'reserved')
+    assert.equal(reserveHttp(restored, 2, before), 'clock')
+    assert.deepEqual(restored.httpUsage, {day:'2027-01-01', attempts:1})
+    assert.equal(reserveHttp(restored, dailyLimit(undefined), after), 'reserved')
+    assert.equal(restored.httpUsage.attempts, 2)
+  } finally {
+    db.close()
+    unlinkSync(path)
+    rmdirSync(dir)
+  }
+})
+
+test('invalid HTTP budgets fail closed without rewriting stored usage', () => {
+  for (const value of ['','-1','1.2','1e3','9007199254740992'])
+    assert.throws(() => dailyLimit(value), /Invalid DISPATCH_HTTP_DAILY_LIMIT/)
+  const db = new DatabaseSync(':memory:')
+  try {
+    db.exec('CREATE TABLE state(id INTEGER PRIMARY KEY,body TEXT NOT NULL)')
+    const day = '2026-01-01'
+    for (const usage of [null, {}, {day:'2026-02-30', attempts:1},
+      ...[-1, 0.1, '1', null, 2**53].map(attempts => ({day, attempts}))]) {
+      const state = {jobs:[], agents:[], httpUsage:usage}
+      const original = JSON.stringify(state)
+      db.prepare('INSERT OR REPLACE INTO state VALUES(1,?)').run(original)
+      assert.equal(probe('/ready',db).code,503)
+      assert.equal(reserveHttp(state, 5, new Date('2027-01-01')), 'invalid')
+      assert.equal(JSON.stringify(state), original)
+    }
+  } finally {
+    db.close()
+  }
+})
 
 test('probes distinguish live from storage ready without model traffic', () => {
   const db = new DatabaseSync(':memory:')

@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { readEvents, wantsStream } from './sse.mjs'
+import { checkGeneration, readEvents, wantsStream } from './sse.mjs'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 export const urls = {
@@ -153,6 +153,7 @@ async function requestCloud(a, j, key, signal, partial, progress) {
     throw Error('Некорректный JSON провайдера')
   }
   if (!d || typeof d !== 'object') throw Error('Нет текстового ответа')
+  checkGeneration(d, p)
   const u = d.usage?.tokens ?? d.usage ?? d.result?.usage ?? {}
   let text =
     d.choices?.[0]?.message?.content ??

@@ -96,6 +96,55 @@ test('loopback gateway contracts and limits', async t => {
 })
 import { readEvents } from '../sse.mjs'
 
+test('HTTP 200 cannot turn failed or filtered output into a completed plan', async t => {
+  const choice = { message: { content: 'partial' } }
+  const output = [{ content: [{ type: 'output_text', text: 'partial' }] }]
+  let body
+  t.mock.method(globalThis, 'fetch', async () => Response.json(body))
+  for (const [type, response] of [
+    ['OpenAI', { choices: [choice], error: { message: 'private' } }],
+    ['OpenAI', { choices: [{ ...choice, finish_reason: 'content_filter' }] }],
+    ['Responses', { output, status: 'failed' }],
+    ['Responses', { output, status: 'in_progress' }],
+    ['Responses', { output, status: 'incomplete', incomplete_details: { reason: 'content_filter' } }],
+    ['Cloudflare', { success: false, result: { response: 'partial' } }],
+    ['Anthropic', { stop_reason: 'refusal', content: [{type: 'text', text: 'partial'}] }],
+  ]) {
+    body = response
+    await assert.rejects(cloud({type, model:'@cf/test', url:'a'.repeat(32)}, {prompt:'test'}, ''),
+      {message:'Провайдер не завершил ответ'})
+  }
+})
+
+test('Responses accepts progress, keeps final counters and marks token-limited text', async () => {
+  for (const status of ['completed', 'incomplete']) {
+    const bytes = Buffer.from([
+      { type:'response.created', response:{status:'in_progress'} },
+      { type:'response.output_text.delta', delta:'ok' },
+      { type:'response.'+status, response:{status, usage:{input_tokens:5, output_tokens:1}} },
+    ].map(row => 'data: '+JSON.stringify(row)+'\n\n').join(''))
+    assert.deepEqual(await readEvents([bytes], 'CustomResponses', () => {}),
+      {text:'ok', input:5, output:1, cut:status === 'incomplete'})
+  }
+})
+
+test('explicit stream failures override earlier text and terminal markers', async () => {
+  const chat = { choices: [{ delta: { content: 'partial' } }] }
+  const delta = { type: 'response.output_text.delta', delta: 'partial' }
+  for (const [type, start, end] of [
+    ['OpenAI', chat, {choices:[{finish_reason:'content_filter'}]}],
+    ['Responses', delta, {type:'response.cancelled'}],
+    ['Responses', delta, {type:'response.completed', response:{status:'failed'}}],
+    ['Responses', delta, {type:'response.completed', response:{error:{message:'private'}}}],
+    ['Anthropic', {type:'content_block_delta', delta:{type:'text_delta', text:'partial'}},
+      {type:'message_delta', delta:{stop_reason:'refusal'}}],
+  ]) {
+    const bytes = Buffer.from([start, end, {type:'message_stop'}]
+      .map(row => 'data: '+JSON.stringify(row)+'\n\n').join('')+'data: [DONE]\n\n')
+    await assert.rejects(readEvents([bytes], type, () => {}), {message:'Провайдер не завершил ответ'})
+  }
+})
+
 test('byte-split SSE handles messages, responses and chat without private deltas', async () => {
   const events = (...rows) => Array.from(Buffer.from(rows.map(row =>
     'data: ' + JSON.stringify(row) + '\r\n\r\n').join('')), byte => Uint8Array.of(byte))

@@ -8,6 +8,21 @@ export function wantsStream(type) {
   return Object.hasOwn(protocols, type)
 }
 
+// Some APIs return HTTP 200 and partial text even when the generation failed.
+// Never pass that text to downstream jobs or put provider error details in logs.
+export function checkGeneration(data, type, terminal = true) {
+  const response = protocols[type] === 'responses'
+  const status = data.status
+  const reason = data.choices?.[0]?.finish_reason ?? data.delta?.stop_reason ??
+    data.stop_reason ?? data.finish_reason
+  if (data.error || data.success === false ||
+      ['content_filter', 'refusal', 'error', 'ERROR'].includes(reason) ||
+      (response && (data.incomplete_details?.reason === 'content_filter' ||
+        ['failed', 'cancelled'].includes(status) ||
+        (terminal && status != null && !['completed', 'incomplete'].includes(status)))))
+    throw Error('Провайдер не завершил ответ')
+}
+
 export async function readEvents(body, type, partial, progress = () => {}) {
   const protocol = protocols[type]
   const decoder = new TextDecoder('utf-8', { fatal: true })
@@ -33,6 +48,12 @@ export async function readEvents(body, type, partial, progress = () => {}) {
         }
         if (!event || event.error || ['error', 'response.failed'].includes(event.type))
           throw Error('Ошибка потока провайдера')
+        checkGeneration(event, type, false)
+        if (protocol === 'responses') {
+          if (event.type === 'response.cancelled') throw Error('Провайдер не завершил ответ')
+          if (event.response) checkGeneration(event.response, type,
+            ['response.completed', 'response.incomplete'].includes(event.type))
+        }
       }
       const usage = event.usage ?? event.message?.usage ?? event.response?.usage
       input = usage?.prompt_tokens ?? usage?.input_tokens ?? input
@@ -49,7 +70,7 @@ export async function readEvents(body, type, partial, progress = () => {}) {
         done = event.type === 'message_stop'
       } else if (protocol === 'responses') {
         if (event.type === 'response.output_text.delta') delta = event.delta
-        cut ||= event.type === 'response.incomplete'
+        cut ||= event.type === 'response.incomplete' || event.response?.status === 'incomplete'
         done = cut || event.type === 'response.completed'
       }
       if (typeof delta === 'string' && delta) {
